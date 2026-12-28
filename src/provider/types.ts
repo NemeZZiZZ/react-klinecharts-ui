@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, ReactNode } from "react";
+import type { Dispatch, MutableRefObject, ReactNode } from "react";
 import type {
   Chart,
   DeepPartial,
@@ -61,7 +61,17 @@ export interface Datafeed {
     period: TerminalPeriod,
     callback: (data: KLineData) => void,
   ): void;
-  unsubscribe(symbol: SymbolInfo, period: TerminalPeriod): void;
+  /**
+   * `callback` is the function that was passed to `subscribe`. The chart and
+   * the watchlist can follow the same symbol and period at once; a feed that
+   * keeps one stream per series must drop only this callback and close the
+   * stream when none are left.
+   */
+  unsubscribe(
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (data: KLineData) => void,
+  ): void;
 }
 
 export interface KlinechartsUIOptions {
@@ -306,7 +316,7 @@ export interface KlinechartsUIDispatchValue {
    * reference (useCallback) to avoid re-rendering on every render.
    */
   onSettingsChange?: (settings: Record<string, unknown>) => void;
-  fullscreenContainerRef: RefObject<HTMLElement | null>;
+  fullscreenContainerRef: MutableRefObject<HTMLElement | null>;
   /**
    * Current state, including actions dispatched earlier in the same tick.
    * Actions that derive the next list or map from the current one must read it
@@ -315,7 +325,7 @@ export interface KlinechartsUIDispatchValue {
    */
   getState: () => KlinechartsUIState;
   /** Ref populated by useUndoRedo; other hooks call it to record actions. */
-  undoRedoListenerRef: RefObject<UndoRedoListener | null>;
+  undoRedoListenerRef: MutableRefObject<UndoRedoListener | null>;
   /**
    * Mounted useUndoRedo instances of THIS provider, in mount order. The first
    * entry owns the single-slot `undoRedoListenerRef` and the global hotkeys;
@@ -323,14 +333,14 @@ export interface KlinechartsUIDispatchValue {
    * provider (not module-global) so independent charts each get their own
    * owner.
    */
-  undoRedoInstancesRef: RefObject<UndoRedoInstance[]>;
+  undoRedoInstancesRef: MutableRefObject<UndoRedoInstance[]>;
   /**
    * Provider-owned undo/redo history shared by every `useUndoRedo` instance of
    * this provider (the stacks are a property of the chart, not of a hook).
    * Instances mirror it with `useSyncExternalStore`, so all of them report the
    * same `canUndo`/`canRedo` and undo the same entry.
    */
-  undoRedoStoreRef: RefObject<UndoRedoStore>;
+  undoRedoStoreRef: MutableRefObject<UndoRedoStore>;
   /**
    * Provider-owned chart settings (`useKlinechartsUISettings`), shared by every
    * instance of that hook: the settings are a property of the chart, so two
@@ -394,25 +404,25 @@ export interface KlinechartsUIDispatchValue {
    * components (toolbar, status bar, sound trigger) can all observe firings
    * without one overwriting the other. `onAlertTriggered` returns an unsubscribe.
    */
-  alertTriggeredListenersRef: RefObject<Set<(alert: Alert) => void>>;
+  alertTriggeredListenersRef: MutableRefObject<Set<(alert: Alert) => void>>;
   /**
    * Provider-owned replay resources, shared across every `useReplay` instance
    * so there is exactly one playback timer and one data buffer. The hook reads
    * and writes these instead of its own refs; the provider clears the interval
    * on unmount.
    */
-  replayIntervalRef: RefObject<ReturnType<typeof setInterval> | null>;
-  replaySavedDataRef: RefObject<KLineData[]>;
-  replayIndexRef: RefObject<number>;
+  replayIntervalRef: MutableRefObject<ReturnType<typeof setInterval> | null>;
+  replaySavedDataRef: MutableRefObject<KLineData[]>;
+  replayIndexRef: MutableRefObject<number>;
   /**
    * Synchronous mirror of `state.replay.isReplaying` read by the replay hook
    * so it can flip the replay-aware DataLoader intercept's mode (and reload the
    * chart) in the same tick as start/stop, without waiting for the state-sync
    * effect.
    */
-  replayActiveRef: RefObject<boolean>;
+  replayActiveRef: MutableRefObject<boolean>;
   /** Buffer of the last session, used if the live reload after it fails. */
-  replayRestoreRef: RefObject<ReplayRestoreData | null>;
+  replayRestoreRef: MutableRefObject<ReplayRestoreData | null>;
   /**
    * Ends the replay session: stops the timer, drops the buffer, resets the
    * state and reloads live data. Works without a chart and without a mounted

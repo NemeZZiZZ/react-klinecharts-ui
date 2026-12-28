@@ -78,6 +78,49 @@ yarn add react-klinecharts-ui klinecharts react-klinecharts
 > `klinecharts.init()`? The headless core never imports `react-klinecharts` —
 > see [Renderer-agnostic](#renderer-agnostic).
 
+Requirements: React 18+, `klinecharts` 10.0.3+, `react-klinecharts` 1.0+ (only
+for `ChartCanvas`), Node 18+ for your build tooling.
+
+### Next.js and server rendering
+
+The package is **client-only**: `klinecharts` reads `window` as soon as it is
+imported, so importing this library on a server throws
+`ReferenceError: window is not defined`. There is no server entry point.
+
+In Next.js load the component that uses the library with `ssr: false`. That
+option works only inside a Client Component, and a `"use client"` directive
+alone is not enough, because client components are still rendered on the server:
+
+```tsx
+// app/chart/ChartLoader.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+const TradingChart = dynamic(() => import("./TradingChart"), { ssr: false });
+
+export default function ChartLoader() {
+  return <TradingChart />;
+}
+```
+
+```tsx
+// app/chart/TradingChart.tsx: the only file that imports the library
+import { KlinechartsUIProvider } from "react-klinecharts-ui";
+import { ChartCanvas } from "react-klinecharts-ui/chart";
+import { datafeed } from "./datafeed";
+
+export default function TradingChart() {
+  return (
+    <KlinechartsUIProvider datafeed={datafeed} defaultSymbol={{ ticker: "BTCUSDT" }}>
+      <ChartCanvas style={{ height: 500 }} />
+    </KlinechartsUIProvider>
+  );
+}
+```
+
+Render `<ChartLoader />` from any page.
+
 ---
 
 ## Concept
@@ -138,22 +181,37 @@ function ChartView() {
 }
 ```
 
-**3. Direct `klinecharts.init()` (no `react-klinecharts` at all)** — for custom lifecycles, SSR/Next.js, or when you want zero extra dependencies:
+**3. Direct `klinecharts.init()` (no `react-klinecharts` at all)** — for custom lifecycles, or when you want zero extra dependencies:
 
 ```tsx
 import { useEffect, useRef } from "react";
 import { init, dispose } from "klinecharts";
-import { useKlinechartsUI } from "react-klinecharts-ui";
+import { useKlinechartsUI, createDataLoader } from "react-klinecharts-ui";
 
 function ChartView() {
-  const { dispatch, datafeed } = useKlinechartsUI();
+  const { state, dispatch, datafeed } = useKlinechartsUI();
+  const { chart, symbol, period, theme } = state;
   const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    const chart = init(ref.current!);
-    dispatch({ type: "SET_CHART", chart });          // the bridge
-    chart!.applyNewData(/* load bars yourself */);
-    return () => dispose(ref.current!);
-  }, []);
+    const container = ref.current!;
+    dispatch({ type: "SET_CHART", chart: init(container) }); // the bridge
+    return () => {
+      dispatch({ type: "SET_CHART", chart: null });
+      dispose(container);
+    };
+  }, [dispatch]);
+
+  // klinecharts loads data once it has a loader, a symbol and a period.
+  useEffect(() => {
+    chart?.setDataLoader(createDataLoader(datafeed, dispatch));
+  }, [chart, datafeed, dispatch]);
+  useEffect(() => {
+    if (symbol) chart?.setSymbol(symbol);
+  }, [chart, symbol]);
+  useEffect(() => chart?.setPeriod(period), [chart, period]);
+  useEffect(() => chart?.setStyles(theme), [chart, theme]);
+
   return <div ref={ref} style={{ height: 500 }} />;
 }
 ```
@@ -390,8 +448,17 @@ interface Datafeed {
     callback: (data: KLineData) => void,
   ): void;
 
-  /** Unsubscribe from real-time updates. */
-  unsubscribe(symbol: SymbolInfo, period: TerminalPeriod): void;
+  /**
+   * Unsubscribe from real-time updates. `callback` is the function that was
+   * passed to `subscribe`: the chart and the watchlist can follow the same
+   * symbol and period, so drop only this callback and close the stream when
+   * none are left.
+   */
+  unsubscribe(
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (data: KLineData) => void,
+  ): void;
 }
 ```
 
@@ -1167,6 +1234,7 @@ interface LayoutEntry {
   period: string;
   timestamp: number;
   lastModified: number;
+  autoSave?: boolean; // the slot owned by auto-save
   state: ChartLayoutState;
 }
 ```
@@ -1176,9 +1244,31 @@ interface LayoutEntry {
 ```typescript
 interface ChartLayoutState {
   version: string;
-  meta: { symbol: string; period: string; timestamp: number; lastModified: number };
-  indicators: Array<{ paneId: string; name: string; calcParams: any[]; visible: boolean }>;
-  drawings: Array<{ name: string; points: any[]; styles?: any; extendData?: any }>;
+  meta: {
+    symbol: string;
+    symbolInfo?: PartialSymbolInfo;
+    period: string; // period label
+    timestamp: number;
+    lastModified: number;
+  };
+  indicators: Array<{
+    paneId: string;
+    name: string;
+    calcParams: any[];
+    visible: boolean;
+    styles?: any;
+    yAxisId?: string;
+  }>;
+  drawings: Array<{
+    name: string;
+    points: any[];
+    styles?: any;
+    extendData?: any;
+    lock?: boolean;
+    visible?: boolean;
+    mode?: string;
+    paneId?: string;
+  }>;
 }
 ```
 
@@ -1188,7 +1278,11 @@ interface ChartLayoutState {
 
 Pine Script-style custom indicator editor. Users write plain JavaScript function bodies that receive `TA`, `dataList` (array of `KLineData`), and `params` (parsed from a comma-separated string). The script must return an array of objects — one per candle, each key becomes a chart series.
 
-Scripts execute inside a sandboxed `new Function()` with dangerous globals shadowed: `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`, `importScripts`, `self`, `caches`, `indexedDB`.
+Scripts run in the page through `new Function()`. A few globals (`fetch`,
+`XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`, `importScripts`, `self`,
+`caches`, `indexedDB`) are shadowed to catch accidental use, but this is **not a
+security sandbox**: a script can still reach the page, its storage and the
+network. Run only code you or your user trusts, never scripts from other people.
 
 ```typescript
 import { useScriptEditor } from "react-klinecharts-ui";

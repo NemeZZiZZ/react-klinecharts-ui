@@ -28,7 +28,11 @@ type SubscribeMock = Mock<
   ) => void
 >;
 type UnsubscribeMock = Mock<
-  (symbol: SymbolInfo, period: TerminalPeriod) => void
+  (
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (bar: KLineData) => void,
+  ) => void
 >;
 
 function spyFeed(): Datafeed & {
@@ -139,6 +143,11 @@ describe("useWatchlist — provider-owned subscriptions", () => {
     act(() => h.a().addSymbol("AAPL"));
     act(() => h.b().removeSymbol("AAPL"));
     expect(feed.unsubscribe).toHaveBeenCalledTimes(1);
+    // The callback tells a feed WHICH consumer left: the chart may be on the
+    // same ticker and period.
+    expect(feed.unsubscribe.mock.calls[0][2]).toBe(
+      feed.subscribe.mock.calls[0][2],
+    );
     expect(h.a().items).toEqual([]);
     expect(h.b().items).toEqual([]);
   });
@@ -154,7 +163,11 @@ describe("useWatchlist — provider-owned subscriptions", () => {
         period: { span: 5, type: "minute", label: "5m" },
       }),
     );
-    expect(feed.unsubscribe).toHaveBeenCalledWith({ ticker: "AAPL" }, oldPeriod);
+    expect(feed.unsubscribe).toHaveBeenCalledWith(
+      { ticker: "AAPL" },
+      oldPeriod,
+      feed.subscribe.mock.calls[0][2],
+    );
     expect(feed.subscribe).toHaveBeenCalledTimes(2);
     expect(feed.subscribe.mock.calls[1][1]).toMatchObject({
       span: 5,

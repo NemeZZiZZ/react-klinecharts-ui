@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, type MutableRefObject } from "react";
 import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 
 export interface UseFullscreenReturn {
@@ -6,7 +6,7 @@ export interface UseFullscreenReturn {
   toggle: () => void;
   enter: () => void;
   exit: () => void;
-  containerRef: React.RefObject<HTMLElement | null>;
+  containerRef: MutableRefObject<HTMLElement | null>;
 }
 
 export function useFullscreen(): UseFullscreenReturn {

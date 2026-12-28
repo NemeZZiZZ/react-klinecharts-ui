@@ -34,7 +34,10 @@ const SERIES_COLORS = [
   "#FFD600",
 ];
 
-/** Keys shadowed inside the sandbox so user code cannot access them. */
+/**
+ * Globals shadowed to catch accidental use. NOT a security boundary: a script
+ * can still reach them in other ways, so only trusted code may be run.
+ */
 const SHADOW_KEYS = [
   "fetch",
   "XMLHttpRequest",

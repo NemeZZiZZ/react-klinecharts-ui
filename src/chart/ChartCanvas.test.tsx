@@ -8,13 +8,20 @@ import type { Chart } from "klinecharts";
 let capturedOnReady: ((chart: Chart) => void) | null = null;
 let lastProps: Record<string, unknown> = {};
 
-vi.mock("react-klinecharts", () => ({
-  KLineChart: (props: Record<string, unknown> & { children?: ReactNode }) => {
-    capturedOnReady = props.onReady as (chart: Chart) => void;
-    lastProps = props;
-    return props.children ?? null;
-  },
-}));
+vi.mock("react-klinecharts", async () => {
+  const { forwardRef } = await import("react");
+  return {
+    // forwardRef like the real component: React 18 passes no `ref` prop.
+    KLineChart: forwardRef(function KLineChart(
+      props: Record<string, unknown> & { children?: ReactNode },
+      ref,
+    ) {
+      capturedOnReady = props.onReady as (chart: Chart) => void;
+      lastProps = { ...props, ref };
+      return props.children ?? null;
+    }),
+  };
+});
 
 // Import AFTER the mock is registered.
 import { ChartCanvas, type ChartCanvasProps } from "./ChartCanvas";
@@ -124,8 +131,6 @@ describe("ChartCanvas", () => {
   });
 
   it("forwards a ref to <KLineChart> (Chart instance ref forwarding)", () => {
-    // Under React 19 the ref flows to the mocked function component as a
-    // regular prop, so passthrough is observable via lastProps.
     const ref = createRef<Chart>();
     renderCanvasWithProps({ ref });
     expect(lastProps.ref).toBe(ref);

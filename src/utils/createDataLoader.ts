@@ -58,6 +58,9 @@ export function createDataLoader(
   genRef?: MutableRefObject<number>,
 ): DataLoader {
   let oldestTimestamp: number | null = null;
+  // The callback of the open realtime subscription, handed back on unsubscribe
+  // so a feed can tell this chart from other consumers of the same series.
+  let barCallback: ((bar: KLineData) => void) | null = null;
   // Incremented on every "init" request. Forward requests capture the value at
   // their start and bail out if a newer init has begun while they were
   // in-flight. Falls back to a per-loader counter when no shared ref is given.
@@ -217,21 +220,31 @@ export function createDataLoader(
     subscribeBar: (params) => {
       // No realtime during a replay session — the chart replays history only.
       if (isReplaying()) return;
+      barCallback = (bar) => params.callback(bar);
       datafeed.subscribe(
         params.symbol,
         { ...params.period, label: "" },
-        (klineData) => params.callback(klineData as KLineData),
+        barCallback,
       );
     },
     unsubscribeBar: (params) => {
-      // Always forwarded — even during replay. startReplay flips the replay
+      // klinecharts tears down on every reset, including the first one, before
+      // anything was subscribed; that must not reach other consumers' streams.
+      if (!barCallback) return;
+      const callback = barCallback;
+      barCallback = null;
+      // Forwarded even during replay. startReplay flips the replay
       // flag BEFORE chart.resetData(), and resetData() routes the teardown of
       // the live subscription through here; swallowing it kept the live
       // datafeed subscription alive for the whole replay session (live ticks
       // streaming into the replayed prefix) and leaked the old symbol's
       // channel on a mid-replay symbol change. Only getBars/subscribeBar are
       // replay-gated.
-      datafeed.unsubscribe(params.symbol, { ...params.period, label: "" });
+      datafeed.unsubscribe(
+        params.symbol,
+        { ...params.period, label: "" },
+        callback,
+      );
     },
   };
 }

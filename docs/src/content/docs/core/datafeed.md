@@ -45,8 +45,17 @@ interface Datafeed {
     callback: (data: KLineData) => void,
   ): void;
 
-  /** Unsubscribe from real-time updates. */
-  unsubscribe(symbol: SymbolInfo, period: TerminalPeriod): void;
+  /**
+   * Unsubscribe from real-time updates. `callback` is the function that was
+   * passed to `subscribe`: the chart and the watchlist can follow the same
+   * symbol and period, so drop only this callback and close the stream when
+   * none are left.
+   */
+  unsubscribe(
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (data: KLineData) => void,
+  ): void;
 }
 ```
 

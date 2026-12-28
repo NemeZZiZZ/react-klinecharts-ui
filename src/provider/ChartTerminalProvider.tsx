@@ -449,7 +449,12 @@ export function KlinechartsUIProvider({
   const watchlistSubsRef = useRef(
     new Map<
       string,
-      { symbolInfo: SymbolInfo; period: TerminalPeriod; feed: Datafeed }
+      {
+        symbolInfo: SymbolInfo;
+        period: TerminalPeriod;
+        feed: Datafeed;
+        callback: (bar: KLineData) => void;
+      }
     >(),
   );
 
@@ -582,12 +587,7 @@ export function KlinechartsUIProvider({
         symbolInfo: { ticker } as SymbolInfo,
         period,
         feed: datafeed,
-      };
-      // Recorded BEFORE subscribing: a feed may emit its first quote
-      // synchronously, and a concurrent unsubscribe must see the sub.
-      subs.set(ticker, sub);
-      try {
-        datafeed.subscribe(sub.symbolInfo, period, (bar: KLineData) => {
+        callback: (bar: KLineData) => {
           // A feed can still deliver ticks after unsubscribe (or never honour
           // it); only the current sub of the ticker may touch the row.
           if (subs.get(ticker) !== sub) return;
@@ -598,7 +598,13 @@ export function KlinechartsUIProvider({
               bar,
             ),
           );
-        });
+        },
+      };
+      // Recorded BEFORE subscribing: a feed may emit its first quote
+      // synchronously, and a concurrent unsubscribe must see the sub.
+      subs.set(ticker, sub);
+      try {
+        datafeed.subscribe(sub.symbolInfo, period, sub.callback);
         return true;
       } catch {
         subs.delete(ticker);
@@ -632,7 +638,7 @@ export function KlinechartsUIProvider({
       const sub = watchlistSubsRef.current.get(ticker);
       if (sub) {
         try {
-          sub.feed.unsubscribe(sub.symbolInfo, sub.period);
+          sub.feed.unsubscribe(sub.symbolInfo, sub.period, sub.callback);
         } catch {
           // a failing feed must not break list management
         }
@@ -662,7 +668,7 @@ export function KlinechartsUIProvider({
       const sameFeed = sub.feed === datafeed;
       if (samePeriod && sameFeed) return;
       try {
-        sub.feed.unsubscribe(sub.symbolInfo, sub.period);
+        sub.feed.unsubscribe(sub.symbolInfo, sub.period, sub.callback);
       } catch {
         // ignore — the row below re-subscribes either way
       }
@@ -679,7 +685,7 @@ export function KlinechartsUIProvider({
     return () => {
       subs.forEach((sub) => {
         try {
-          sub.feed.unsubscribe(sub.symbolInfo, sub.period);
+          sub.feed.unsubscribe(sub.symbolInfo, sub.period, sub.callback);
         } catch {
           // teardown must not throw
         }

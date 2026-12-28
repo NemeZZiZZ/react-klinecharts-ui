@@ -629,3 +629,34 @@ describe("createDataLoader — return from replay", () => {
     error.mockRestore();
   });
 });
+
+describe("realtime subscription ownership", () => {
+  const series = {
+    symbol: { ticker: "T" },
+    period: { span: 1, type: "minute" },
+  };
+
+  it("unsubscribes with the same callback it subscribed with", () => {
+    const feed = makeDatafeed([]);
+    feed.subscribe = vi.fn();
+    feed.unsubscribe = vi.fn();
+    const loader = createDataLoader(feed, vi.fn());
+
+    loader.subscribeBar!({ ...series, callback: vi.fn() } as never);
+    loader.unsubscribeBar!(series as never);
+
+    const callback = vi.mocked(feed.subscribe).mock.calls[0][2];
+    expect(feed.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(feed.unsubscribe).mock.calls[0][2]).toBe(callback);
+  });
+
+  it("does not unsubscribe a series it never subscribed to", () => {
+    const feed = makeDatafeed([]);
+    feed.unsubscribe = vi.fn();
+    const loader = createDataLoader(feed, vi.fn());
+
+    loader.unsubscribeBar!(series as never);
+
+    expect(feed.unsubscribe).not.toHaveBeenCalled();
+  });
+});

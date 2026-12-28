@@ -1,6 +1,6 @@
 ---
 title: useScriptEditor
-description: Pine Script-style custom indicator editor running sandboxed JavaScript.
+description: Pine Script-style custom indicator editor for trusted JavaScript.
 sidebar:
   order: 15
 ---
@@ -10,9 +10,11 @@ function bodies that receive `TA`, `dataList` (array of `KLineData`) and `params
 (parsed from a comma-separated string). The script returns an array of objects —
 one per candle, where each key becomes a chart series.
 
-Scripts execute inside a sandboxed `new Function()` with dangerous globals
-shadowed: `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`,
-`importScripts`, `self`, `caches`, `indexedDB`.
+Scripts run in the page through `new Function()`. A few globals (`fetch`,
+`XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`, `importScripts`, `self`,
+`caches`, `indexedDB`) are shadowed to catch accidental use, but this is **not a
+security sandbox**: a script can still reach the page, its storage and the
+network. Run only code you or your user trusts, never scripts from other people.
 
 ```ts
 import { useScriptEditor } from "react-klinecharts-ui";
