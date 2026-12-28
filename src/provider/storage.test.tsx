@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { act } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useAlerts } from "../hooks/useAlerts";
+import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 import { useIndicators } from "../hooks/useIndicators";
 import type { StorageAdapter, StorageOptions } from "../storage";
 
@@ -190,5 +191,55 @@ describe("storage adapter — adapter failure is non-fatal", () => {
     expect(result.current.alerts).toEqual([
       { id: "ok", price: 100, condition: "crossing_up", triggered: false },
     ]);
+  });
+});
+
+describe("storage adapter — indicator params", () => {
+  it("persists edited calcParams and drops them with the indicator", async () => {
+    const a = memoryAdapter();
+    const { result } = renderHookWithProvider(() => useIndicators(), {
+      storage: { adapter: a },
+      defaultMainIndicators: ["MA"],
+    });
+    act(() => {
+      result.current.updateIndicatorParams("MA", "candle_pane", [7, 21]);
+    });
+    expect(JSON.parse(a.store.get("rkui:indicators")!).params).toEqual({
+      main_MA: [7, 21],
+    });
+
+    act(() => {
+      result.current.removeMainIndicator("MA");
+    });
+    expect(JSON.parse(a.store.get("rkui:indicators")!).params).toEqual({});
+  });
+
+  it("keeps edited calcParams when the indicator moves to a sub pane", () => {
+    const a = memoryAdapter();
+    const { result } = renderHookWithProvider(() => useIndicators(), {
+      storage: { adapter: a },
+      defaultMainIndicators: ["MA"],
+    });
+    act(() => {
+      result.current.updateIndicatorParams("MA", "candle_pane", [7, 21]);
+    });
+    act(() => {
+      result.current.moveToSub("MA");
+    });
+    expect(JSON.parse(a.store.get("rkui:indicators")!).params).toEqual({
+      sub_MA: [7, 21],
+    });
+  });
+
+  it("ignores corrupt stored params", () => {
+    const a = memoryAdapter();
+    a.store.set(
+      "rkui:indicators",
+      JSON.stringify({ main: ["MA"], params: { main_MA: ["x"] } }),
+    );
+    const { result } = renderHookWithProvider(() => useKlinechartsUI(), {
+      storage: { adapter: a },
+    });
+    expect(result.current.state.indicatorParams).toEqual({});
   });
 });

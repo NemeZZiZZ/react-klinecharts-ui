@@ -4,6 +4,7 @@ import TA from "../utils/TA";
 const bollTv: IndicatorTemplate = {
   name: "BOLL_TV",
   shortName: "BOLL (TV)",
+  series: "price",
   calcParams: [20, 2],
   figures: [
     { key: "mid", title: "Mid: ", type: "line" },

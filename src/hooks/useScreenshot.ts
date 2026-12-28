@@ -1,5 +1,8 @@
-import { useCallback, useEffect } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useCallback } from "react";
+import {
+  useKlinechartsUI,
+  useKlinechartsUIDispatch,
+} from "../provider/ChartTerminalContext";
 
 export interface UseScreenshotReturn {
   screenshotUrl: string | null;
@@ -10,6 +13,7 @@ export interface UseScreenshotReturn {
 
 export function useScreenshot(): UseScreenshotReturn {
   const { state, dispatch } = useKlinechartsUI();
+  const { getState } = useKlinechartsUIDispatch();
 
   const capture = useCallback(() => {
     if (!state.chart) return;
@@ -26,27 +30,22 @@ export function useScreenshot(): UseScreenshotReturn {
 
   const download = useCallback(
     (filename = "chart-screenshot.jpg") => {
-      if (!state.screenshotUrl) return;
+      // Read live so capture() followed by download() saves the new picture.
+      const { screenshotUrl } = getState();
+      if (!screenshotUrl) return;
       const link = document.createElement("a");
-      link.href = state.screenshotUrl;
+      link.href = screenshotUrl;
       link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
     },
-    [state.screenshotUrl]
+    [getState]
   );
 
   const clear = useCallback(() => {
     dispatch({ type: "SET_SCREENSHOT_URL", url: null });
   }, [dispatch]);
-
-  // A captured data-URL depicts a concrete chart/symbol/period. The chart is
-  // NOT remounted on symbol/period change (it reloads data in place), so
-  // without this the hook keeps serving a stale picture of the old symbol.
-  useEffect(() => {
-    dispatch({ type: "SET_SCREENSHOT_URL", url: null });
-  }, [state.chart, state.symbol, state.period, dispatch]);
 
   return {
     screenshotUrl: state.screenshotUrl,

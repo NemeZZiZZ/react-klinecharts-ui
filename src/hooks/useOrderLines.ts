@@ -50,6 +50,7 @@ function createOrderLineOverlay(
   id: string,
   options: OrderLineOptions,
   callbacksRef: React.MutableRefObject<Map<string, (price: number) => void>>,
+  linesRef: React.MutableRefObject<Map<string, OrderLineOptions>>,
 ): void {
   const { price, draggable = false, onPriceChange, ...extendData } = options;
 
@@ -73,6 +74,9 @@ function createOrderLineOverlay(
     onPressedMoveEnd: (event: { overlay: { points: { value?: number }[] } }) => {
       const newPrice = event.overlay.points[0]?.value;
       if (newPrice != null) {
+        // Track the drag, otherwise a chart remount restores the old price.
+        const tracked = linesRef.current.get(id);
+        if (tracked) linesRef.current.set(id, { ...tracked, price: newPrice });
         callbacksRef.current.get(id)?.(newPrice);
       }
     },
@@ -107,7 +111,7 @@ export function useOrderLines(): UseOrderLinesReturn {
 
       const stored: OrderLineOptions = { ...options, id };
       linesRef.current.set(id, stored);
-      createOrderLineOverlay(state.chart, id, stored, callbacksRef);
+      createOrderLineOverlay(state.chart, id, stored, callbacksRef, linesRef);
       ownedIdsRef.current.add(id);
       return id;
     },
@@ -203,7 +207,7 @@ export function useOrderLines(): UseOrderLinesReturn {
     linesRef.current.forEach((options, id) => {
       if (!ownedIdsRef.current.has(id)) return;
       if (chart.getOverlays({ id }).length > 0) return;
-      createOrderLineOverlay(chart, id, options, callbacksRef);
+      createOrderLineOverlay(chart, id, options, callbacksRef, linesRef);
     });
   }, [state.chart]);
 

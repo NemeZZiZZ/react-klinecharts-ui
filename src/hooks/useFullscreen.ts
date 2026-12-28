@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, type MutableRefObject } from "react";
 import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 
 export interface UseFullscreenReturn {
@@ -6,7 +6,7 @@ export interface UseFullscreenReturn {
   toggle: () => void;
   enter: () => void;
   exit: () => void;
-  containerRef: React.RefObject<HTMLElement | null>;
+  containerRef: MutableRefObject<HTMLElement | null>;
 }
 
 export function useFullscreen(): UseFullscreenReturn {
@@ -59,7 +59,10 @@ export function useFullscreen(): UseFullscreenReturn {
         document.fullscreenElement ??
         (document as Document & { webkitFullscreenElement?: Element })
           .webkitFullscreenElement;
-      setIsFullscreen(!!element);
+      // Another element (a video, a second chart) may be the one in fullscreen.
+      setIsFullscreen(
+        element != null && element === fullscreenContainerRef.current,
+      );
     };
     document.addEventListener("fullscreenchange", handler);
     document.addEventListener("webkitfullscreenchange", handler);
@@ -67,7 +70,7 @@ export function useFullscreen(): UseFullscreenReturn {
       document.removeEventListener("fullscreenchange", handler);
       document.removeEventListener("webkitfullscreenchange", handler);
     };
-  }, []);
+  }, [fullscreenContainerRef]);
 
   return {
     isFullscreen,

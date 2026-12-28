@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import type { Chart } from "klinecharts";
+import {
+  useKlinechartsUI,
+  useKlinechartsUIDispatch,
+} from "../provider/ChartTerminalContext";
 import { removeOverlayScoped } from "../utils/overlays";
 import type { MeasurePoint, MeasureResult } from "../provider/featureTypes";
 
@@ -30,6 +34,9 @@ function computeResult(from: MeasurePoint, to: MeasurePoint): MeasureResult {
   return { from, to, priceDiff, pricePercent, bars, timeDiff };
 }
 
+/** Mounted `useMeasure` instances per chart. */
+const consumersByChart = new WeakMap<Chart, number>();
+
 /**
  * Headless hook for measuring distance/time/percentage between two points.
  *
@@ -41,6 +48,7 @@ function computeResult(from: MeasurePoint, to: MeasurePoint): MeasureResult {
  */
 export function useMeasure(): UseMeasureReturn {
   const { state, dispatch } = useKlinechartsUI();
+  const { getState } = useKlinechartsUIDispatch();
   const { isActive, fromPoint, result } = state.measure;
 
   // The draw-end callback below outlives the render that created it (it fires
@@ -137,18 +145,29 @@ export function useMeasure(): UseMeasureReturn {
     dispatch({ type: "SET_MEASURE", measure: { result: null, fromPoint: null } });
   }, [cleanup, dispatch]);
 
-  // Clean up the overlay on unmount.
+  // The measurement is shared, so it ends with the LAST consumer of its chart,
+  // not with any of them. A chart swap runs every consumer's cleanup too, which
+  // also takes the mode off: the line to finish is gone with the old chart.
   useEffect(() => {
     const chart = state.chart;
+    if (!chart) return;
+    consumersByChart.set(chart, (consumersByChart.get(chart) ?? 0) + 1);
     return () => {
-      if (chart) {
-        removeOverlayScoped(chart, {
-          id: MEASURE_OVERLAY_ID,
-          groupId: "measure",
+      const left = (consumersByChart.get(chart) ?? 1) - 1;
+      consumersByChart.set(chart, left);
+      if (left > 0) return;
+      removeOverlayScoped(chart, {
+        id: MEASURE_OVERLAY_ID,
+        groupId: "measure",
+      });
+      if (getState().measure.isActive) {
+        dispatch({
+          type: "SET_MEASURE",
+          measure: { isActive: false, fromPoint: null },
         });
       }
     };
-  }, [state.chart]);
+  }, [state.chart, getState, dispatch]);
 
   return {
     isActive,

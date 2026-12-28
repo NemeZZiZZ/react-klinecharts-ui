@@ -60,9 +60,9 @@ Each field has a setter: `setCandleType`, `setCandleUpColor`,
 | ------ | ----------- |
 | `resetToDefaults()` | Reset all settings via `chart.setStyles(theme)` |
 
-:::caution[Call it unconditionally]
-Settings live in local `useState` inside the hook — **not** in the provider
-reducer. Call `useKlinechartsUISettings()` unconditionally (not only when a
-dialog is open) so settings survive open/close cycles. Changes trigger the
-provider's `onSettingsChange`.
+:::note[Shared state]
+Settings live in a store owned by the provider: every component calling the
+hook sees the same values, and they survive dialog open/close cycles. The
+provider applies persisted settings to the chart even when no component calls
+the hook. Each change triggers the provider's `onSettingsChange` once.
 :::

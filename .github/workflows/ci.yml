@@ -52,3 +52,46 @@ jobs:
       - name: Build examples
         working-directory: examples
         run: pnpm build
+
+      - name: Build docs
+        working-directory: docs
+        run: pnpm build
+
+  # The lowest versions the peerDependencies promise to support. Keep the
+  # overrides in step with package.json.
+  minimum-versions:
+    name: Minimum peer versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Pin the minimum versions
+        run: >-
+          npm pkg set
+          "pnpm.overrides.react=18.0.0"
+          "pnpm.overrides.react-dom=18.0.0"
+          "pnpm.overrides.@types/react=^18.0.0"
+          "pnpm.overrides.@types/react-dom=^18.0.0"
+          "pnpm.overrides.klinecharts=10.0.3"
+          "pnpm.overrides.react-klinecharts=1.0.0"
+
+      # The overrides change the dependency graph, so the lockfile cannot be
+      # frozen here.
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile --filter react-klinecharts-ui
+
+      - name: Typecheck library
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build library
+        run: pnpm build

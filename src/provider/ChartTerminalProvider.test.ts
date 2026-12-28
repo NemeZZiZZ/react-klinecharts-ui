@@ -19,6 +19,7 @@ function makeState(overrides: Partial<KlinechartsUIState> = {}): KlinechartsUISt
     subIndicators: {},
     indicatorAxes: {},
     indicatorVisibility: {},
+    indicatorParams: {},
     collapsedPanes: {},
     alerts: [],
     measure: { isActive: false, fromPoint: null, result: null },

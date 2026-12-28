@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act } from "@testing-library/react";
 import type { KLineData } from "klinecharts";
 import { renderHookWithProvider } from "../../test/renderHook";
@@ -77,5 +77,55 @@ describe("useScriptEditor — chart-bound active script", () => {
     // Second run tears down the first run's indicator before re-adding.
     expect(chart.removeIndicator).toHaveBeenCalled();
     expect(result.current.hasActiveScript).toBe(true);
+  });
+});
+
+describe("useScriptEditor — importScript", () => {
+  /** FileReader whose loads settle only when the test says so. */
+  class ManualReader {
+    static instances: ManualReader[] = [];
+    onload: ((e: { target: { result: string } }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    result: string | null = null;
+    constructor() {
+      ManualReader.instances.push(this);
+    }
+    readAsText() {}
+    settle(text: string) {
+      this.result = text;
+      this.onload?.({ target: { result: text } });
+    }
+  }
+  beforeEach(() => {
+    ManualReader.instances = [];
+    vi.stubGlobal("FileReader", ManualReader);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("the latest import wins when an earlier file finishes reading later", () => {
+    const { result } = renderHookWithProvider(() => useScriptEditor(), {
+      initialData: BARS,
+    });
+    act(() => {
+      result.current.importScript(new File([], "first.js"));
+      result.current.importScript(new File([], "second.js"));
+    });
+    const [first, second] = ManualReader.instances;
+    act(() => second.settle("return 2"));
+    act(() => first.settle("return 1"));
+    expect(result.current.code).toBe("return 2");
+  });
+
+  it("keeps a script name typed while the file is still being read", () => {
+    const { result } = renderHookWithProvider(() => useScriptEditor(), {
+      initialData: BARS,
+    });
+    act(() => result.current.setScriptName(""));
+    act(() => result.current.importScript(new File([], "file.js")));
+    act(() => result.current.setScriptName("Typed"));
+    act(() => ManualReader.instances[0].settle("return 1"));
+    expect(result.current.scriptName).toBe("Typed");
   });
 });

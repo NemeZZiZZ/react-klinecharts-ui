@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "@testing-library/react";
 import type { KLineData } from "klinecharts";
 import { renderHookWithProvider } from "../../test/renderHook";
+import { createMockChart } from "../../test/mockChart";
 import type { Datafeed } from "../provider/types";
+import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 
 // `registerIndicator` registers into klinecharts' global registry. Capture each
 // template so tests can assert on the projected calc / tooltip behavior
@@ -301,5 +303,71 @@ describe("useCompare — in-flight races", () => {
     // registered first and the fresh one would have bailed (slot deleted).
     expect(result.current.symbols).toHaveLength(1);
     expect(result.current.symbols[0]?.basePrice).toBe(3000);
+  });
+});
+
+describe("useCompare — symbol changes", () => {
+  const setup = async () => {
+    const view = renderHookWithProvider(
+      () => ({ compare: useCompare(), ui: useKlinechartsUI() }),
+      { initialData: MAIN },
+    );
+    await act(async () => {
+      view.result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "BTCUSDT" },
+      });
+    });
+    setCompareHistory(view.datafeed, COMPARE);
+    await act(async () => {
+      await view.result.current.compare.addSymbol("ETHUSDT");
+    });
+    expect(view.result.current.compare.symbols).toHaveLength(1);
+    return view;
+  };
+
+  it("keeps the comparison when the same ticker is selected again", async () => {
+    const { result } = await setup();
+    await act(async () => {
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "BTCUSDT", pricePrecision: 2 },
+      });
+    });
+    expect(result.current.compare.symbols).toHaveLength(1);
+  });
+
+  it("drops the comparison when the ticker changes", async () => {
+    const { result } = await setup();
+    await act(async () => {
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "SOLUSDT" },
+      });
+    });
+    expect(result.current.compare.symbols).toHaveLength(0);
+  });
+
+  it("drops the comparison with the chart it was drawn on", async () => {
+    const { result } = await setup();
+    await act(async () => {
+      result.current.ui.dispatch({
+        type: "SET_CHART",
+        chart: createMockChart(MAIN) as never,
+      });
+    });
+    expect(result.current.compare.symbols).toHaveLength(0);
+  });
+
+  it("reports a failed history request", async () => {
+    const { result, datafeed } = await setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    datafeed.getHistoryKLineData = () => Promise.reject(new Error("offline"));
+    await act(async () => {
+      await result.current.compare.addSymbol("XRPUSDT");
+    });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(result.current.compare.symbols).toHaveLength(1);
+    error.mockRestore();
   });
 });

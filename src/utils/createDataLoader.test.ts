@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createDataLoader } from "./createDataLoader";
+import { createDataLoader, type ReplayRestoreData } from "./createDataLoader";
 import type { KLineData } from "klinecharts";
 import type { Datafeed, KlinechartsUIAction } from "../provider/types";
 
@@ -501,5 +501,162 @@ describe("createDataLoader — replay intercept", () => {
       callback: vi.fn(),
     } as never);
     expect(feed.subscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe("createDataLoader — isLoading ownership", () => {
+  const params = (type: string) =>
+    ({
+      type,
+      symbol: { ticker: "T" },
+      period: { span: 1, type: "minute" },
+      callback: vi.fn(),
+    }) as never;
+  const lastFlag = (dispatch: ReturnType<typeof vi.fn>) =>
+    dispatch.mock.calls
+      .map((c) => c[0] as KlinechartsUIAction)
+      .filter((a) => a.type === "SET_LOADING")
+      .map((a) => (a as { isLoading: boolean }).isLoading)
+      .at(-1);
+
+  it("a stale request of a swapped-out loader does not clear the flag of the current init", async () => {
+    const dispatch = vi.fn();
+    const genRef = { current: 0 };
+    let resolveOld!: (data: KLineData[]) => void;
+    let resolveNew!: (data: KLineData[]) => void;
+    const oldLoader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: () => new Promise((r) => (resolveOld = r)),
+      },
+      dispatch,
+      undefined,
+      genRef,
+    );
+    const newLoader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: () => new Promise((r) => (resolveNew = r)),
+      },
+      dispatch,
+      undefined,
+      genRef,
+    );
+    const oldInit = oldLoader.getBars(params("init"));
+    const newInit = newLoader.getBars(params("init"));
+
+    resolveOld(bars(2));
+    await oldInit;
+    expect(lastFlag(dispatch)).toBe(true);
+
+    resolveNew(bars(2));
+    await newInit;
+    expect(lastFlag(dispatch)).toBe(false);
+  });
+
+  it("a superseded request that never settles does not keep the flag on", async () => {
+    const dispatch = vi.fn();
+    const loader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: vi
+          .fn()
+          .mockImplementationOnce(() => new Promise(() => {}))
+          .mockImplementationOnce(async () => bars(3)),
+      },
+      dispatch,
+    );
+    void loader.getBars(params("init"));
+    await loader.getBars(params("init"));
+    expect(lastFlag(dispatch)).toBe(false);
+  });
+});
+
+describe("createDataLoader — return from replay", () => {
+  const init = (callback: unknown) =>
+    ({
+      type: "init",
+      symbol: { ticker: "T" },
+      period: { span: 1, type: "minute" },
+      callback,
+    }) as never;
+
+  const endedReplay = () => ({
+    active: { current: false },
+    savedData: { current: [] as KLineData[] },
+    index: { current: 0 },
+    restoreData: {
+      current: { ticker: "T", span: 1, type: "minute", bars: bars(4) },
+    } as { current: ReplayRestoreData | null },
+  });
+
+  it("falls back to the replayed bars when the live reload fails", async () => {
+    const feed = makeDatafeed([]);
+    feed.getHistoryKLineData = vi.fn().mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cb = vi.fn();
+
+    await createDataLoader(feed, vi.fn(), endedReplay()).getBars(init(cb));
+
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb.mock.calls[0][0]).toHaveLength(4);
+    error.mockRestore();
+  });
+
+  it("drops the replayed bars once the live reload succeeds", async () => {
+    const replay = endedReplay();
+    const cb = vi.fn();
+
+    await createDataLoader(makeDatafeed(bars(6)), vi.fn(), replay).getBars(
+      init(cb),
+    );
+
+    expect(cb.mock.calls[0][0]).toHaveLength(6);
+    expect(replay.restoreData.current).toBeNull();
+  });
+
+  it("never shows the replayed bars of another series", async () => {
+    const feed = makeDatafeed([]);
+    feed.getHistoryKLineData = vi.fn().mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const replay = endedReplay();
+    replay.restoreData.current!.ticker = "OTHER";
+    const cb = vi.fn();
+
+    await createDataLoader(feed, vi.fn(), replay).getBars(init(cb));
+
+    expect(cb.mock.calls[0][0]).toHaveLength(0);
+    error.mockRestore();
+  });
+});
+
+describe("realtime subscription ownership", () => {
+  const series = {
+    symbol: { ticker: "T" },
+    period: { span: 1, type: "minute" },
+  };
+
+  it("unsubscribes with the same callback it subscribed with", () => {
+    const feed = makeDatafeed([]);
+    feed.subscribe = vi.fn();
+    feed.unsubscribe = vi.fn();
+    const loader = createDataLoader(feed, vi.fn());
+
+    loader.subscribeBar!({ ...series, callback: vi.fn() } as never);
+    loader.unsubscribeBar!(series as never);
+
+    const callback = vi.mocked(feed.subscribe).mock.calls[0][2];
+    expect(feed.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(feed.unsubscribe).mock.calls[0][2]).toBe(callback);
+  });
+
+  it("does not unsubscribe a series it never subscribed to", () => {
+    const feed = makeDatafeed([]);
+    feed.unsubscribe = vi.fn();
+    const loader = createDataLoader(feed, vi.fn());
+
+    loader.unsubscribeBar!(series as never);
+
+    expect(feed.unsubscribe).not.toHaveBeenCalled();
   });
 });

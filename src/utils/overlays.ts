@@ -20,6 +20,7 @@ export interface ScopedOverlayFilter {
 interface OverlayLike {
   id: string;
   groupId?: string;
+  currentStep?: number;
 }
 
 /** Overlays matching `id` that ALSO belong to `groupId`. */

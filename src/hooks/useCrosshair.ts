@@ -65,7 +65,19 @@ export interface UseCrosshairReturn {
 export function useCrosshair(): UseCrosshairReturn {
   const { state } = useKlinechartsUI();
   const chart = state.chart;
-  const [barData, setBarData] = useState<CrosshairBarData | null>(null);
+  const pricePrecision = state.symbol?.pricePrecision ?? 2;
+  const series = [
+    state.symbol?.ticker,
+    state.period?.span,
+    state.period?.type,
+  ].join("|");
+  // The bar is kept with the chart and series it was read from, so a bar of
+  // the previous symbol, period or chart is never reported for the new one.
+  const [hovered, setHovered] = useState<{
+    chart: typeof chart;
+    series: string;
+    bar: CrosshairBarData;
+  } | null>(null);
   const rafRef = useRef<number>(0);
 
   const handler = useCallback(
@@ -79,30 +91,33 @@ export function useCrosshair(): UseCrosshairReturn {
 
         const klineData = resolveKLineData(chart, event);
         if (!klineData) {
-          setBarData(null);
+          setHovered(null);
           return;
         }
 
-        const pricePrecision = state.symbol?.pricePrecision ?? 2;
         const open = klineData.open ?? 0;
         const close = klineData.close ?? 0;
         const change = parseFloat((close - open).toFixed(pricePrecision));
         const changePercent =
           open !== 0 ? parseFloat(((change / open) * 100).toFixed(2)) : 0;
 
-        setBarData({
-          open,
-          high: klineData.high ?? 0,
-          low: klineData.low ?? 0,
-          close,
-          volume: klineData.volume ?? 0,
-          timestamp: klineData.timestamp ?? 0,
-          change,
-          changePercent,
+        setHovered({
+          chart,
+          series,
+          bar: {
+            open,
+            high: klineData.high ?? 0,
+            low: klineData.low ?? 0,
+            close,
+            volume: klineData.volume ?? 0,
+            timestamp: klineData.timestamp ?? 0,
+            change,
+            changePercent,
+          },
         });
       });
     },
-    [chart, state.symbol?.pricePrecision],
+    [chart, series, pricePrecision],
   );
 
   useEffect(() => {
@@ -135,7 +150,7 @@ export function useCrosshair(): UseCrosshairReturn {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
       }
-      setBarData(null);
+      setHovered(null);
     };
 
     dom.addEventListener("mouseleave", clear);
@@ -144,5 +159,6 @@ export function useCrosshair(): UseCrosshairReturn {
     };
   }, [state.chart]);
 
-  return { barData };
+  const isCurrent = hovered?.chart === chart && hovered?.series === series;
+  return { barData: isCurrent ? (hovered?.bar ?? null) : null };
 }

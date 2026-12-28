@@ -9,6 +9,43 @@
  * tail after data gaps) therefore differ slightly from TradingView.
  */
 
+/**
+ * Walks `data` and reports the mean and population deviation of each trailing
+ * window, or `null` while the window is incomplete. A non-finite value restarts
+ * the window.
+ *
+ * The window is re-read on every bar (O(n·period)). A running sum of squares
+ * would be O(n), but on a high price level it holds numbers around price² and
+ * cancels small moves down to 0, and it never recovers after a large value has
+ * passed through. Distances from the window's first value stay small, and a
+ * constant window gives exactly 0.
+ */
+function rollingDeviation(
+  data: number[],
+  period: number,
+  emit: (window: { mean: number; deviation: number } | null) => void,
+): void {
+  let count = 0;
+  for (let i = 0; i < data.length; i++) {
+    count = Number.isFinite(data[i]) ? count + 1 : 0;
+    if (count < period) {
+      emit(null);
+      continue;
+    }
+    const start = i - period + 1;
+    const base = data[start];
+    let sum = 0;
+    for (let j = start; j <= i; j++) sum += data[j] - base;
+    const offset = sum / period;
+    let squares = 0;
+    for (let j = start; j <= i; j++) {
+      const distance = data[j] - base - offset;
+      squares += distance * distance;
+    }
+    emit({ mean: base + offset, deviation: Math.sqrt(squares / period) });
+  }
+}
+
 const TA = {
   /**
    * Simple Moving Average (SMA)
@@ -128,44 +165,14 @@ const TA = {
   /**
    * Standard Deviation (population)
    *
-   * Single pass in O(n): maintains the running sum and sum of squares, using
-   * Var = E[x²] − E[x]² instead of re-scanning the window against the SMA on
-   * every bar (O(n·period)) plus the extra SMA array. `Math.max(0, …)` clamps
-   * the catastrophic-cancellation residue on near-constant windows so the
-   * result is exactly 0 instead of a tiny NaN-after-sqrt.
+   * See `rollingDeviation` for why the window is re-read on every bar.
    */
   stdev: (data: number[], period: number): (number | null)[] => {
     if (period < 1) return data.map(() => null);
     const result: (number | null)[] = [];
-    let sum = 0;
-    let sumSq = 0;
-    let count = 0;
-
-    for (let i = 0; i < data.length; i++) {
-      const v = data[i];
-      if (!Number.isFinite(v)) {
-        sum = 0;
-        sumSq = 0;
-        count = 0;
-        result.push(null);
-        continue;
-      }
-      sum += v;
-      sumSq += v * v;
-      count += 1;
-      if (count > period) {
-        const out = data[i - period] as number;
-        sum -= out;
-        sumSq -= out * out;
-        count = period;
-      }
-      if (count === period) {
-        const mean = sum / period;
-        result.push(Math.sqrt(Math.max(0, sumSq / period - mean * mean)));
-      } else {
-        result.push(null);
-      }
-    }
+    rollingDeviation(data, period, (window) =>
+      result.push(window ? window.deviation : null),
+    );
     return result;
   },
 
@@ -173,6 +180,7 @@ const TA = {
    * Relative Strength Index (RSI)
    */
   rsi: (data: number[], period: number): (number | null)[] => {
+    if (data.length === 0) return [];
     // Degenerate period: rma(…, 0) would seed at index -1 and poison the
     // whole series — emit nulls instead.
     if (period < 1) return data.map(() => null);
@@ -257,10 +265,8 @@ const TA = {
   /**
    * Bollinger Bands (BOLL)
    *
-   * Single pass in O(n): mid and band width come out of one running window
-   * (sum + sum of squares). The previous version called `sma` AND `stdev`,
-   * and `stdev` internally called `sma` again — three window passes and two
-   * throwaway arrays per calc. Defaults are the de-facto standard 20/2.
+   * Mid and band width come out of one window walk (`rollingDeviation`).
+   * Defaults are the de-facto standard 20/2.
    */
   bollinger: (
     data: number[],
@@ -277,41 +283,18 @@ const TA = {
         lower: data.map(() => null),
       };
     }
-    let sum = 0;
-    let sumSq = 0;
-    let count = 0;
-    for (let i = 0; i < data.length; i++) {
-      const v = data[i];
-      if (!Number.isFinite(v)) {
-        sum = 0;
-        sumSq = 0;
-        count = 0;
+    rollingDeviation(data, period, (window) => {
+      if (!window) {
         mid.push(null);
         upper.push(null);
         lower.push(null);
-        continue;
+        return;
       }
-      sum += v;
-      sumSq += v * v;
-      count += 1;
-      if (count > period) {
-        const out = data[i - period] as number;
-        sum -= out;
-        sumSq -= out * out;
-        count = period;
-      }
-      if (count === period) {
-        const m = sum / period;
-        const std = Math.sqrt(Math.max(0, sumSq / period - m * m));
-        mid.push(m);
-        upper.push(m + multiplier * std);
-        lower.push(m - multiplier * std);
-      } else {
-        mid.push(null);
-        upper.push(null);
-        lower.push(null);
-      }
-    }
+      const { mean, deviation } = window;
+      mid.push(mean);
+      upper.push(mean + multiplier * deviation);
+      lower.push(mean - multiplier * deviation);
+    });
 
     return { mid, upper, lower };
   },

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   useKlinechartsUI,
   type DepthOverlayExtendData,
@@ -85,52 +85,50 @@ export function DepthOverlayManager({ isActive }: { isActive: boolean }) {
   const { state } = useKlinechartsUI();
   const ticker = state.symbol?.ticker ?? "BTCUSDT";
   const { ensureOverlay, removeOverlay, updateData } = useDepthOverlay();
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const fetchAndPush = useCallback(async () => {
-    try {
-      const res = await fetch(
-        `https://api.binance.com/api/v3/depth?symbol=${ticker}&limit=20`,
-      );
-      if (!res.ok) return;
-      const raw: { bids: [string, string][]; asks: [string, string][] } =
-        await res.json();
-
-      const bids: [number, number][] = raw.bids.map(([p, q]) => [
-        parseFloat(p),
-        parseFloat(q),
-      ]);
-      const asks: [number, number][] = raw.asks.map(([p, q]) => [
-        parseFloat(p),
-        parseFloat(q),
-      ]);
-
-      updateData(bids, asks);
-    } catch {
-      // ignore
-    }
-  }, [ticker, updateData]);
 
   useEffect(() => {
-    if (isActive) {
-      ensureOverlay();
-      fetchAndPush();
-      intervalRef.current = setInterval(fetchAndPush, 1000);
-    } else {
-      removeOverlay();
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
+    if (!isActive) return;
+    const controller = new AbortController();
+    let isLoading = false;
 
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+    const fetchAndPush = async () => {
+      // A slow response must not pile up requests or arrive out of order.
+      if (isLoading) return;
+      isLoading = true;
+      try {
+        const res = await fetch(
+          `https://api.binance.com/api/v3/depth?symbol=${ticker}&limit=20`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const raw: { bids: [string, string][]; asks: [string, string][] } =
+          await res.json();
+        // Switched off or moved to another symbol while loading.
+        if (controller.signal.aborted) return;
+
+        const toNumbers = (rows: [string, string][]) =>
+          rows.map(([p, q]): [number, number] => [
+            parseFloat(p),
+            parseFloat(q),
+          ]);
+        updateData(toNumbers(raw.bids), toNumbers(raw.asks));
+      } catch {
+        // aborted or offline: the next tick tries again
+      } finally {
+        isLoading = false;
       }
     };
-  }, [isActive, ensureOverlay, removeOverlay, fetchAndPush]);
+
+    ensureOverlay();
+    fetchAndPush();
+    const interval = setInterval(fetchAndPush, 1000);
+
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      removeOverlay();
+    };
+  }, [isActive, ticker, ensureOverlay, removeOverlay, updateData]);
 
   return null;
 }

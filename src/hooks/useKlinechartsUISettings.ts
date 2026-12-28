@@ -2,11 +2,16 @@ import {
   useCallback,
   useMemo,
   useEffect,
-  useRef,
   useSyncExternalStore,
 } from "react";
 import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import type { SharedState } from "../provider/types";
+import {
+  defaultSettings,
+  overrideCandleAxis,
+  tooltipRule,
+  type KlinechartsUISettingsState,
+} from "../provider/settings";
 import {
   CANDLE_TYPES,
   PRICE_AXIS_TYPES,
@@ -19,36 +24,11 @@ import {
   type TooltipShowRule,
 } from "../data/candle-types";
 
+export type { KlinechartsUISettingsState };
+
 export interface CandleTypeItem {
   key: string;
   localeKey: string;
-}
-
-export interface KlinechartsUISettingsState {
-  // Candle
-  candleType: string;
-  candleUpColor: string;
-  candleDownColor: string;
-  compareRule: CompareRule;
-  // Price marks
-  showLastPrice: boolean;
-  showLastPriceLine: boolean;
-  showHighPrice: boolean;
-  showLowPrice: boolean;
-  showIndicatorLastValue: boolean;
-  // Axis
-  priceAxisType: PriceAxisType;
-  yAxisPosition: YAxisPosition;
-  yAxisInside: boolean;
-  reverseCoordinate: boolean;
-  showTimeAxis: boolean;
-  // Chart elements
-  showGrid: boolean;
-  showCrosshair: boolean;
-  // Tooltips
-  showCandleTooltip: boolean;
-  showIndicatorTooltip: boolean;
-  tooltipShowRule: TooltipShowRule;
 }
 
 export interface UseKlinechartsUISettingsReturn extends KlinechartsUISettingsState {
@@ -79,78 +59,9 @@ export interface UseKlinechartsUISettingsReturn extends KlinechartsUISettingsSta
   resetToDefaults: () => void;
 }
 
-const defaultSettings: KlinechartsUISettingsState = {
-  candleType: "candle_solid",
-  candleUpColor: "#2DC08E",
-  candleDownColor: "#F92855",
-  compareRule: "current_open",
-  showLastPrice: true,
-  showLastPriceLine: true,
-  showHighPrice: true,
-  showLowPrice: true,
-  showIndicatorLastValue: true,
-  priceAxisType: "normal",
-  yAxisPosition: "right",
-  yAxisInside: false,
-  reverseCoordinate: false,
-  showTimeAxis: true,
-  showGrid: true,
-  showCrosshair: true,
-  showCandleTooltip: true,
-  showIndicatorTooltip: true,
-  tooltipShowRule: "always",
-};
-
-/**
- * Every setting that maps onto a klinecharts style, as one nested object.
- * Used when a fresh chart instance appears: the per-setting setters only ever
- * touch the chart they were called on, so without this a recreated chart would
- * silently keep the library defaults (colors, grid, tooltips, price marks…).
- */
-function buildStyles(settings: KlinechartsUISettingsState): Record<string, unknown> {
-  return {
-    candle: {
-      type: settings.candleType,
-      bar: {
-        upColor: settings.candleUpColor,
-        upBorderColor: settings.candleUpColor,
-        upWickColor: settings.candleUpColor,
-        downColor: settings.candleDownColor,
-        downBorderColor: settings.candleDownColor,
-        downWickColor: settings.candleDownColor,
-        compareRule: settings.compareRule,
-      },
-      priceMark: {
-        last: {
-          show: settings.showLastPrice,
-          line: { show: settings.showLastPriceLine },
-        },
-        high: { show: settings.showHighPrice },
-        low: { show: settings.showLowPrice },
-      },
-      tooltip: {
-        show: settings.showCandleTooltip,
-        showRule: settings.tooltipShowRule,
-      },
-    },
-    indicator: {
-      // klinecharts defaults lastValueMark.show to false, while our default
-      // settings keep it on — the explicit write keeps chart and UI in sync.
-      lastValueMark: { show: settings.showIndicatorLastValue },
-      tooltip: {
-        show: settings.showIndicatorTooltip,
-        showRule: settings.tooltipShowRule,
-      },
-    },
-    grid: { show: settings.showGrid },
-    xAxis: { show: settings.showTimeAxis },
-    crosshair: { show: settings.showCrosshair },
-  };
-}
-
 export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
-  const { state, onSettingsChange } = useKlinechartsUI();
-  const { storage, settingsStore } = useKlinechartsUIDispatch();
+  const { state } = useKlinechartsUI();
+  const { settingsStore } = useKlinechartsUIDispatch();
 
   // Settings live in a provider-owned store, NOT in this hook's useState: two
   // components calling the hook used to get two independent copies, each
@@ -169,75 +80,11 @@ export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
     [store],
   );
 
-  // Hydrate the shared store once per provider (first instance wins) from the
-  // storage adapter, if the "settings" namespace is configured. Falls back to
-  // built-in defaults when storage is absent, the namespace is disabled, or the
-  // stored value is missing/corrupt.
-  const hydratedRef = useRef(false);
-  const lastNotifiedRef = useRef<string | null>(null);
-  const lastPersistedRef = useRef<string | null>(null);
+  // Persisted settings are read by the provider. With nothing stored, the first
+  // consumer brings in the defaults; without one the chart keeps its own look.
   useEffect(() => {
-    if (hydratedRef.current) return;
-    hydratedRef.current = true;
-    if (store.get() !== null) return;
-    let initial = defaultSettings;
-    if (storage && storage.persists("settings")) {
-      try {
-        const raw = storage.adapter.getItem(storage.key("settings"));
-        if (raw) {
-          initial = { ...defaultSettings, ...JSON.parse(raw) };
-          // Seed the persistence baseline with the value already in storage
-          // so the persist effect doesn't write the hydrated value back.
-          lastPersistedRef.current = JSON.stringify(initial);
-        }
-      } catch {
-        // corrupt entry — fall through to defaults
-      }
-    }
-    store.set(initial);
-  }, [store, storage]);
-
-  // Consumer notification. The callback is read through a ref so an inline
-  // (unstable) `onSettingsChange` prop does not re-fire on every render — the
-  // old version had the callback in its dep array and spammed the consumer.
-  const onSettingsChangeRef = useRef(onSettingsChange);
-  useEffect(() => {
-    onSettingsChangeRef.current = onSettingsChange;
-  });
-  useEffect(() => {
-    // Skip the pre-hydration commit: the hydration effect above runs in the
-    // same commit, but this closure still sees the PRE-hydration defaults —
-    // seeding the baseline with them fired a phantom onSettingsChange on
-    // mount whenever the persisted settings differed from the defaults.
-    if (stored === null) return;
-    const json = JSON.stringify(settings);
-    if (lastNotifiedRef.current === null) {
-      // First hydrated snapshot is not a user change.
-      lastNotifiedRef.current = json;
-      return;
-    }
-    if (lastNotifiedRef.current === json) return;
-    lastNotifiedRef.current = json;
-    onSettingsChangeRef.current?.({ ...settings });
-  }, [stored, settings]);
-
-  // Write the settings slice back through the storage adapter whenever it
-  // changes. Content-compared, so hydrating from storage does not immediately
-  // write the same value back. Guarded by the resolved storage config.
-  useEffect(() => {
-    if (!storage || !storage.persists("settings")) return;
-    // Same pre-hydration gate as the notify effect: without it the first
-    // commit wrote the DEFAULTS over the stored (about-to-be-hydrated) value.
-    if (stored === null) return;
-    const json = JSON.stringify(settings);
-    if (lastPersistedRef.current === json) return;
-    lastPersistedRef.current = json;
-    try {
-      storage.adapter.setItem(storage.key("settings"), json);
-    } catch {
-      // adapter failure is non-fatal
-    }
-  }, [stored, settings, storage]);
+    if (store.get() === null) store.set(defaultSettings);
+  }, [store]);
 
   const candleTypes = useMemo(
     () =>
@@ -269,73 +116,9 @@ export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
   );
 
   const applyPaneAxis = useCallback(
-    (axis: Record<string, unknown>) => {
-      // klinecharts v10: axis configuration moved off setPaneOptions to
-      // overrideYAxis. NOTE: klinecharts beta2 .d.ts mistypes the parameter of
-      // `overrideYAxis` as `XAxisOverride` (the param names of overrideYAxis /
-      // overrideXAxis are swapped in the core typings), while the runtime
-      // correctly applies these fields to the Y (price) axis — hence the cast.
-      (
-        state.chart as unknown as {
-          overrideYAxis?: (axis: Record<string, unknown>) => void;
-        }
-      )?.overrideYAxis?.({ paneId: "candle_pane", ...axis });
-    },
-    [state.chart, setSettings]
+    (axis: Record<string, unknown>) => overrideCandleAxis(state.chart, axis),
+    [state.chart]
   );
-
-  // Single owner of the chart's style state. Re-applies whenever the chart
-  // instance, the theme OR the settings change — the old one-shot
-  // `appliedChartRef` guard left the chart at stale styles in three cases:
-  // (a) settings changed after the first apply (no re-apply at all),
-  // (b) a theme toggle: setTheme merges the full built-in preset over the
-  //     current styles, permanently clobbering custom colors — settings are
-  //     the persisted source of truth, so they re-apply ON TOP of the new
-  //     theme preset, and
-  // (c) a late-mounted first consumer whose bootstrap ran with pre-hydration
-  //     defaults.
-  const settingsJson = JSON.stringify(settings);
-  const lastAppliedRef = useRef<{
-    chart: unknown;
-    theme: string;
-    json: string;
-  } | null>(null);
-  useEffect(() => {
-    const chart = state.chart;
-    if (!chart) return;
-    const prev = lastAppliedRef.current;
-    const themeChanged = !prev || prev.chart !== chart || prev.theme !== state.theme;
-    const settingsChanged = !prev || prev.json !== settingsJson;
-    if (!themeChanged && !settingsChanged) return;
-    lastAppliedRef.current = { chart, theme: state.theme, json: settingsJson };
-
-    // Rebase the preset only on theme change / fresh chart: re-applying the
-    // theme on every settings change would clobber unrelated `styles`-prop
-    // customizations the provider applies on its own effect.
-    if (themeChanged) {
-      chart.setStyles(state.theme);
-    }
-    // Everything expressible as styles, in one call.
-    chart.setStyles(buildStyles(settings));
-
-    // Sync axis settings via overrideYAxis (klinecharts v10: setPaneOptions no
-    // longer handles axis configuration).
-    const needsAxisOverride =
-      settings.reverseCoordinate ||
-      settings.priceAxisType !== "normal" ||
-      settings.yAxisPosition !== "right" ||
-      settings.yAxisInside;
-    if (needsAxisOverride) {
-      applyPaneAxis({
-        ...(settings.priceAxisType !== "normal" && { name: settings.priceAxisType }),
-        ...(settings.reverseCoordinate && { reverse: true }),
-        ...(settings.yAxisPosition !== "right" && { position: settings.yAxisPosition }),
-        ...(settings.yAxisInside && { inside: true }),
-      });
-    }
-    // settingsJson covers `settings`; buildStyles(settings) is derived.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.chart, state.theme, settingsJson, applyPaneAxis]);
 
   const applyStyle = useCallback(
     (path: string, value: unknown) => {
@@ -349,9 +132,8 @@ export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
       current[parts[parts.length - 1]] = value;
       state.chart?.setStyles(styleObj);
     },
-    [state.chart, setSettings]
+    [state.chart]
   );
-
 
   const setCandleType = useCallback(
     (type: string) => {
@@ -491,29 +273,46 @@ export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
 
   const setShowCandleTooltip = useCallback(
     (show: boolean) => {
-      applyStyle("candle.tooltip.show", show);
+      applyStyle(
+        "candle.tooltip.showRule",
+        tooltipRule(show, settings.tooltipShowRule),
+      );
       setSettings((s) => ({ ...s, showCandleTooltip: show }));
     },
-    [applyStyle, setSettings]
+    [applyStyle, settings.tooltipShowRule, setSettings]
   );
 
   const setShowIndicatorTooltip = useCallback(
     (show: boolean) => {
-      applyStyle("indicator.tooltip.show", show);
+      applyStyle(
+        "indicator.tooltip.showRule",
+        tooltipRule(show, settings.tooltipShowRule),
+      );
       setSettings((s) => ({ ...s, showIndicatorTooltip: show }));
     },
-    [applyStyle, setSettings]
+    [applyStyle, settings.tooltipShowRule, setSettings]
   );
 
   const setTooltipShowRule = useCallback(
     (rule: TooltipShowRule) => {
       state.chart?.setStyles({
-        candle: { tooltip: { showRule: rule } },
-        indicator: { tooltip: { showRule: rule } },
+        candle: {
+          tooltip: { showRule: tooltipRule(settings.showCandleTooltip, rule) },
+        },
+        indicator: {
+          tooltip: {
+            showRule: tooltipRule(settings.showIndicatorTooltip, rule),
+          },
+        },
       });
       setSettings((s) => ({ ...s, tooltipShowRule: rule }));
     },
-    [state.chart, setSettings]
+    [
+      state.chart,
+      settings.showCandleTooltip,
+      settings.showIndicatorTooltip,
+      setSettings,
+    ]
   );
 
   const resetToDefaults = useCallback(() => {

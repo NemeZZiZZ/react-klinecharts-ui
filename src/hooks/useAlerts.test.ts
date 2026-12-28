@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { act } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
+import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 import { useAlerts } from "./useAlerts";
 
 describe("useAlerts", () => {
@@ -166,3 +167,71 @@ describe("useAlerts — validation and overlay scoping", () => {
   });
 });
 
+
+describe("useAlerts — symbol binding", () => {
+  const setup = () =>
+    renderHookWithProvider(() => ({
+      alerts: useAlerts(),
+      ui: useKlinechartsUI(),
+    }));
+
+  it("binds a price alert to the open symbol", () => {
+    const { result } = setup();
+    act(() =>
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA" },
+      }),
+    );
+    act(() => {
+      result.current.alerts.addAlert(100, "crossing_up");
+    });
+    expect(result.current.alerts.alerts[0].symbol).toBe("AAA");
+    expect(result.current.alerts.alerts[0].period).toBeUndefined();
+  });
+
+  it("binds an indicator alert to the symbol and the period", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.alerts.addAlert(70, "crossing", undefined, undefined, {
+        type: "indicator",
+        indicatorId: "sub_RSI",
+        figureKey: "rsi",
+      });
+    });
+    expect(result.current.alerts.alerts[0]).toMatchObject({
+      symbol: "TESTUSDT",
+      period: "1m",
+    });
+  });
+
+  it("assignAlert binds a legacy alert to the open symbol and draws its line", () => {
+    const { result, chart } = setup();
+    act(() =>
+      result.current.ui.dispatch({
+        type: "SET_ALERTS",
+        alerts: [
+          { id: "old", price: 100, condition: "crossing", triggered: false },
+        ],
+      }),
+    );
+    expect(chart.getOverlays({ groupId: "price_alerts" })).toEqual([]);
+
+    let ok = false;
+    act(() => {
+      ok = result.current.alerts.assignAlert("old");
+    });
+    expect(ok).toBe(true);
+    expect(result.current.alerts.alerts[0]).toMatchObject({
+      id: "old",
+      symbol: "TESTUSDT",
+      createdAt: expect.any(Number),
+    });
+    expect(chart.getOverlays({ groupId: "price_alerts" })).toHaveLength(1);
+  });
+
+  it("assignAlert returns false for an unknown alert", () => {
+    const { result } = setup();
+    expect(result.current.alerts.assignAlert("nope")).toBe(false);
+  });
+});

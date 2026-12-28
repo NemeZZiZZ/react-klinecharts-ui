@@ -26,6 +26,63 @@ export interface DrawingOverlayInfo {
   visible: boolean;
 }
 
+/** klinecharts' `currentStep` of a drawing that has all its points. */
+const OVERLAY_STEP_FINISHED = -1;
+
+/**
+ * `getOverlays()` also returns the drawing the user is still placing. It must
+ * not be saved or put into history: re-created from its partial points it
+ * would count as finished.
+ */
+export function isFinishedDrawing(overlay: {
+  currentStep?: number | null;
+}): boolean {
+  return (
+    overlay.currentStep == null || overlay.currentStep === OVERLAY_STEP_FINISHED
+  );
+}
+
+/**
+ * Everything undo/redo needs to re-create a drawing as it was: its flags, its
+ * pane (without it an indicator-pane drawing comes back on the candle pane)
+ * and its id (later history entries refer to the drawing by it).
+ */
+export function snapshotDrawing(overlay: any) {
+  return {
+    id: overlay.id as string,
+    name: overlay.name,
+    points: overlay.points,
+    styles: overlay.styles,
+    extendData: overlay.extendData,
+    lock: overlay.lock,
+    visible: overlay.visible,
+    mode: overlay.mode,
+    ...(overlay.paneId ? { paneId: overlay.paneId as string } : {}),
+  };
+}
+
+let removalRecordingPaused = false;
+
+export function isRemovalRecordingPaused(): boolean {
+  return removalRecordingPaused;
+}
+
+/**
+ * klinecharts fires `onRemoved` for every removal, whoever asked for it. Code
+ * that removes drawings and handles history itself runs inside this wrapper,
+ * so only removals made elsewhere (a right click, a direct chart call) are
+ * recorded by the `onRemoved` handler.
+ */
+export function withoutRemovalRecording<T>(remove: () => T): T {
+  const previous = removalRecordingPaused;
+  removalRecordingPaused = true;
+  try {
+    return remove();
+  } finally {
+    removalRecordingPaused = previous;
+  }
+}
+
 /**
  * Read the current list of drawings in the `drawing_tools` group.
  * Returns `[]` when there is no chart — callers (provider polling, refresh

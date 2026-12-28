@@ -4,6 +4,7 @@ import TA from "../utils/TA";
 const hma: IndicatorTemplate = {
   name: "HMA",
   shortName: "HMA",
+  series: "price",
   calcParams: [9],
   figures: [{ key: "hma", title: "HMA: ", type: "line" }],
   calc: (dataList: KLineData[], indicator: Indicator) => {

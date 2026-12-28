@@ -24,6 +24,14 @@ multiple components (toolbar, status bar, sound trigger) can observe firings
 simultaneously; every registered listener is invoked on each crossing.
 :::
 
+:::note[Bound to a symbol]
+An alert belongs to the symbol that was open when it was created, and an indicator
+alert also to its period. It is drawn and checked only while the chart shows that
+symbol (and period), and never during replay. Alerts stored by versions before 3.0
+have no `symbol`: they stay in the list but do not fire until you call
+`assignAlert(id)`, which binds them to the symbol that is open now.
+:::
+
 :::tip[No overlay setup needed]
 The `alertLine` overlay template the hook draws with is registered automatically
 (by `registerExtensions()` and lazily inside `useAlerts`) — you don't need to pass
@@ -33,8 +41,14 @@ it through the provider's `overlays` prop.
 ```ts
 import { useAlerts } from "react-klinecharts-ui";
 
-const { alerts, addAlert, removeAlert, clearAlerts, onAlertTriggered } =
-  useAlerts();
+const {
+  alerts,
+  addAlert,
+  assignAlert,
+  removeAlert,
+  clearAlerts,
+  onAlertTriggered,
+} = useAlerts();
 
 // Default: orange dashed line, bell + price/message caption.
 const id = addAlert(65000, "crossing_up", "BTC broke 65k");
@@ -70,6 +84,7 @@ const off = onAlertTriggered((alert) => {
 | -------- | ---- | ----------- |
 | `alerts` | `Alert[]` | Current alerts (active and triggered) |
 | `addAlert` | `(price, condition, message?, extendData?, target?) => string` | Create an alert; returns its id (returns `""` and creates nothing for a non-finite price). `extendData` (`AlertLineExtendData`) customizes the line/label. `target` (`AlertTarget`) watches a price level (default) or an indicator figure value |
+| `assignAlert` | `(id: string) => boolean` | Bind an alert to the open symbol (and period, for an indicator target); `false` if the alert or the symbol is unknown |
 | `removeAlert` | `(id: string) => void` | Remove a single alert and its line |
 | `clearAlerts` | `() => void` | Remove all alerts |
 | `onAlertTriggered` | `(cb: (alert: Alert) => void) => () => void` | Register a firing listener; returns an unsubscribe. Multiple listeners are all invoked |
@@ -83,6 +98,14 @@ interface Alert {
   condition: AlertCondition;
   message?: string;
   triggered: boolean;
+  /** Ticker the alert belongs to. Without it the alert never fires. */
+  symbol?: string;
+  /** Period label; set for indicator targets only. */
+  period?: string;
+  /** What is watched: the price (default) or an indicator figure. */
+  target?: AlertTarget;
+  /** Creation time (ms); earlier price action does not fire the alert. */
+  createdAt?: number;
   /** Line/label style; persisted so it survives undo/redo & layout presets. */
   extendData?: AlertLineExtendData;
 }
@@ -111,7 +134,8 @@ interface AlertLineExtendData {
 
 :::caution[Fires once]
 Detection is polled every second from
-`chart.getDataList()`. An alert fires at most once (its `triggered` flag flips to
+`chart.getDataList()` and covers every bar since the previous check, so a
+throttled background tab does not miss a crossing. An alert fires at most once (its `triggered` flag flips to
 `true`); recreate it to re-arm.
 :::
 

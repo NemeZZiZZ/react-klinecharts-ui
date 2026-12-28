@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
+import { COMPARE_INDICATOR_PREFIX } from "../provider/layouts";
 import type {
   KLineData,
   IndicatorCreateTooltipDataSourceParams,
@@ -147,8 +148,9 @@ export function useCompare(): UseCompareReturn {
           from,
           to,
         );
-      } catch {
-        // Fetch failed — release the pending slot so a retry is possible.
+      } catch (error) {
+        console.error(`Failed to load ${ticker} for comparison:`, error);
+        // Release the pending slot so a retry is possible.
         if (pendingRef.current.get(ticker) === pendingGen) {
           pendingRef.current.delete(ticker);
         }
@@ -210,7 +212,7 @@ export function useCompare(): UseCompareReturn {
       // leaking a new template on every add (klinecharts has no unregister
       // API), while keeping different useCompare instances isolated when they
       // compare the same ticker on the same page.
-      const indicatorName = `__cmp_${instanceSalt}_${ticker}`;
+      const indicatorName = `${COMPARE_INDICATOR_PREFIX}${instanceSalt}_${ticker}`;
 
       registerIndicator({
         name: indicatorName,
@@ -374,9 +376,19 @@ export function useCompare(): UseCompareReturn {
   // the comparisons would draw the old anchors over the new symbol's scale
   // (shared timestamps) or render silent nulls while the symbol stays listed
   // (non-overlapping ones). Drop them — re-adding re-anchors to the new
-  // series.
+  // series. Keyed by ticker/period value: a new object for the same symbol
+  // does not change the series.
+  const shownTicker = state.symbol?.ticker;
+  const shownSpan = state.period?.span;
+  const shownPeriodType = state.period?.type;
   useEffect(() => {
-    if (indicatorsRef.current.size === 0 && pendingRef.current.size === 0)
+    // `symbols` is checked as well: after a chart swap the cleanup above has
+    // already emptied the refs, but the list still names the old lines.
+    if (
+      indicatorsRef.current.size === 0 &&
+      pendingRef.current.size === 0 &&
+      symbolsRef.current.length === 0
+    )
       return;
     // Deferred: calling setState synchronously inside an effect triggers
     // cascading renders (react-hooks lint), and the chart's own reload effect
@@ -390,7 +402,7 @@ export function useCompare(): UseCompareReturn {
     return () => {
       cancelled = true;
     };
-  }, [state.symbol, state.period, clearAll]);
+  }, [shownTicker, shownSpan, shownPeriodType, clearAll]);
 
   return { symbols, addSymbol, removeSymbol, toggleSymbol, clearAll };
 }

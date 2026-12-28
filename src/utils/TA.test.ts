@@ -388,10 +388,11 @@ describe("TA — O(n) recurrence matches the naive window loop", () => {
     const sma = TA.sma(series, 14);
     const std = TA.stdev(series, 14);
     mid.forEach((m, i) => {
-      expect(m).toBe(sma[i]);
       if (m === null) {
+        expect(sma[i]).toBeNull();
         expect(upper[i]).toBeNull();
       } else {
+        expect(m).toBeCloseTo(sma[i] as number, 10);
         expect(upper[i]).toBeCloseTo(m + 2 * (std[i] as number), 12);
       }
     });
@@ -424,5 +425,31 @@ describe("TA.vwap — sessions", () => {
     // Same session for both bars → cumulative despite the day boundary.
     const out = TA.vwap(highs, lows, closes, volumes, stamps, () => "all");
     expect(out[1]).toBeCloseTo(16, 12);
+  });
+});
+
+describe("TA numeric stability", () => {
+  it("stdev keeps small moves on a high price level", () => {
+    const out = TA.stdev([1000000.01, 1000000.02, 1000000.03], 3);
+    expect(out[2]).toBeCloseTo(0.00816496, 6);
+  });
+
+  it("stdev recovers after a large value leaves the window", () => {
+    const out = TA.stdev([1e9, 1e9 + 1, 1000, 1001, 1002], 3);
+    expect(out[4]).toBeCloseTo(Math.sqrt(2 / 3), 9);
+  });
+
+  it("bollinger keeps small moves on a high price level", () => {
+    const { mid, upper, lower } = TA.bollinger(
+      [1000000.01, 1000000.02, 1000000.03],
+      3,
+      2,
+    );
+    expect(upper[2]! - mid[2]!).toBeCloseTo(0.01632993, 6);
+    expect(mid[2]! - lower[2]!).toBeCloseTo(0.01632993, 6);
+  });
+
+  it("rsi of an empty series is empty", () => {
+    expect(TA.rsi([], 14)).toEqual([]);
   });
 });

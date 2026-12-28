@@ -3,7 +3,11 @@ import { act, render } from "@testing-library/react";
 import { useEffect, type MutableRefObject } from "react";
 import type { KLineData } from "klinecharts";
 import { KlinechartsUIProvider } from "./ChartTerminalProvider";
-import { useKlinechartsUI } from "./ChartTerminalContext";
+import {
+  useKlinechartsUI,
+  useKlinechartsUIDispatch,
+} from "./ChartTerminalContext";
+import type { Alert } from "./featureTypes";
 import type { Datafeed, KlinechartsUIAction, KlinechartsUIState } from "./types";
 import { createMockChart } from "../../test/mockChart";
 
@@ -60,6 +64,7 @@ function Harness({
         price,
         condition,
         triggered: false,
+        symbol: "TESTUSDT",
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,6 +219,7 @@ function HarnessWithCreatedAt({
         price,
         condition: "crossing_up",
         triggered: false,
+        symbol: "TESTUSDT",
         createdAt: Date.now(),
       },
     });
@@ -221,3 +227,205 @@ function HarnessWithCreatedAt({
   }, []);
   return <StateProbe stateRef={stateRef} />;
 }
+
+describe("provider alert poller: context", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const crossed = [bar(1, 99), bar(2, 101)];
+
+  function setup(data: KLineData[], alerts: Partial<Alert>[]) {
+    vi.useFakeTimers();
+    const chart = createMockChart(data);
+    const ctx: {
+      ui: ReturnType<typeof useKlinechartsUI> | null;
+      internals: ReturnType<typeof useKlinechartsUIDispatch> | null;
+    } = { ui: null, internals: null };
+    function Probe() {
+      const ui = useKlinechartsUI();
+      const internals = useKlinechartsUIDispatch();
+      useEffect(() => {
+        ctx.ui = ui;
+        ctx.internals = internals;
+      });
+      return null;
+    }
+    render(
+      <KlinechartsUIProvider datafeed={idleDatafeed}>
+        <Probe />
+      </KlinechartsUIProvider>,
+    );
+    const dispatch = (action: KlinechartsUIAction) =>
+      act(() => ctx.ui!.dispatch(action));
+    dispatch({ type: "SET_SYMBOL", symbol: { ticker: "AAA" } });
+    dispatch({ type: "SET_CHART", chart: chart as never });
+    alerts.forEach((alert, i) =>
+      dispatch({
+        type: "ADD_ALERT",
+        alert: {
+          id: `a${i + 1}`,
+          price: 100,
+          condition: "crossing_up",
+          triggered: false,
+          ...alert,
+        },
+      }),
+    );
+    return {
+      chart,
+      ctx,
+      dispatch,
+      tick: (ms = 1000) => act(() => vi.advanceTimersByTime(ms)),
+      triggered: () =>
+        ctx.ui!.state.alerts.filter((a) => a.triggered).map((a) => a.id),
+      lines: () =>
+        chart.getOverlays({ groupId: "price_alerts" }).map((o: { id: string }) => o.id),
+    };
+  }
+
+  it("fires only alerts bound to the open symbol", () => {
+    const t = setup(crossed, [{ symbol: "AAA" }, { symbol: "BBB" }]);
+    t.tick();
+    expect(t.triggered()).toEqual(["a1"]);
+  });
+
+  it("keeps an alert without a symbol silent", () => {
+    const t = setup(crossed, [{}]);
+    t.tick(3000);
+    expect(t.triggered()).toEqual([]);
+    expect(t.ctx.ui!.state.alerts).toHaveLength(1);
+  });
+
+  it("fires an indicator alert only on the period it was created for", () => {
+    const target = {
+      type: "indicator",
+      indicatorId: "sub_RSI",
+      figureKey: "rsi",
+    } as const;
+    const t = setup(crossed, [
+      { symbol: "AAA", period: "1m", target },
+      { symbol: "AAA", period: "1H", target },
+      { symbol: "AAA", target },
+    ]);
+    const rsi = (value: number) =>
+      t.chart.getIndicators.mockReturnValue([
+        { id: "sub_RSI", name: "RSI", result: [{}, { rsi: value }] },
+      ]);
+    rsi(90);
+    t.tick();
+    rsi(110);
+    t.tick();
+    expect(t.triggered()).toEqual(["a1"]);
+  });
+
+  it("draws lines only for the open symbol and swaps them on a symbol change", () => {
+    const t = setup([bar(1, 50)], [{ symbol: "AAA" }, { symbol: "BBB" }, {}]);
+    expect(t.lines()).toEqual(["a1"]);
+    t.dispatch({ type: "SET_SYMBOL", symbol: { ticker: "BBB" } });
+    expect(t.lines()).toEqual(["a2"]);
+  });
+
+  it("removes the line of an alert dropped through the store", () => {
+    const t = setup([bar(1, 50)], [{ symbol: "AAA" }]);
+    t.dispatch({ type: "SET_ALERTS", alerts: [] });
+    expect(t.lines()).toEqual([]);
+  });
+
+  it("neither fires nor marks alerts during replay", () => {
+    const t = setup(crossed, [{ symbol: "AAA" }]);
+    const listener = vi.fn();
+    t.ctx.internals!.alertTriggeredListenersRef.current.add(listener);
+    t.dispatch({ type: "SET_REPLAY", replay: { isReplaying: true } });
+    t.tick(3000);
+    expect(listener).not.toHaveBeenCalled();
+    expect(t.triggered()).toEqual([]);
+  });
+
+  it("does not use a replayed price as the baseline after replay ends", () => {
+    const t = setup([bar(1, 50)], []);
+    t.dispatch({ type: "SET_REPLAY", replay: { isReplaying: true } });
+    t.dispatch({
+      type: "ADD_ALERT",
+      alert: {
+        id: "live",
+        price: 100,
+        condition: "crossing_up",
+        triggered: false,
+        symbol: "AAA",
+        createdAt: Date.now(),
+      },
+    });
+    t.tick();
+    // Replay is over, but the chart still shows its bars until the feed answers.
+    t.dispatch({ type: "SET_REPLAY", replay: { isReplaying: false } });
+    t.dispatch({ type: "SET_LOADING", isLoading: true });
+    t.tick();
+    t.chart.__setData([bar(1, 120), bar(2, 120)]);
+    t.dispatch({ type: "SET_LOADING", isLoading: false });
+    t.tick(2000);
+    expect(t.triggered()).toEqual([]);
+  });
+
+  it("does not check a new symbol against the previous symbol's bars", () => {
+    const t = setup(crossed, [{ symbol: "BBB" }]);
+    t.dispatch({ type: "SET_SYMBOL", symbol: { ticker: "BBB" } });
+    t.dispatch({ type: "SET_LOADING", isLoading: true });
+    t.tick();
+    expect(t.triggered()).toEqual([]);
+  });
+
+  it("a throwing listener blocks neither the others nor the triggered mark", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setup(crossed, [{ symbol: "AAA" }]);
+    const second = vi.fn();
+    const listeners = t.ctx.internals!.alertTriggeredListenersRef.current;
+    listeners.add(() => {
+      throw new Error("listener failed");
+    });
+    listeners.add(second);
+    t.tick(3000);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(t.triggered()).toEqual(["a1"]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it("catches a crossing in a bar that closed between two checks", () => {
+    const t = setup([bar(1, 90), bar(2, 91)], [{ symbol: "AAA" }]);
+    t.tick();
+    // A throttled background tab: bar 3 spiked over the level and closed back
+    // under it, and bar 4 is already forming by the next check.
+    t.chart.__setData([
+      bar(1, 90),
+      bar(2, 91),
+      bar(3, 92, 105, 90),
+      bar(4, 93),
+    ]);
+    t.tick();
+    expect(t.triggered()).toEqual(["a1"]);
+  });
+
+  it("catches an indicator crossing in a bar that closed between two checks", () => {
+    const t = setup(
+      [bar(1, 1), bar(2, 1)],
+      [
+        {
+          symbol: "AAA",
+          period: "1m",
+          target: { type: "indicator", indicatorId: "sub_RSI", figureKey: "rsi" },
+        },
+      ],
+    );
+    const result = (values: number[]) =>
+      t.chart.getIndicators.mockReturnValue([
+        { id: "sub_RSI", name: "RSI", result: values.map((rsi) => ({ rsi })) },
+      ]);
+    result([90, 91]);
+    t.tick();
+    t.chart.__setData([bar(1, 1), bar(2, 1), bar(3, 1), bar(4, 1)]);
+    result([90, 91, 110, 92]);
+    t.tick();
+    expect(t.triggered()).toEqual(["a1"]);
+  });
+});

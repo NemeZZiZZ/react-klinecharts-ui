@@ -32,13 +32,41 @@ function periodToInterval(period: TerminalPeriod): string {
   }
 }
 
-let ws: WebSocket | null = null;
-let currentSubscription: {
-  stream: string;
-  symbol: string;
-  interval: string;
-  callback: (data: KLineData) => void;
-} | null = null;
+type BarCallback = (data: KLineData) => void;
+
+// One socket per stream, shared by everyone who follows it: the chart and the
+// watchlist (or several charts) can be on the same symbol and period.
+const streams = new Map<
+  string,
+  { socket: WebSocket; callbacks: Set<BarCallback> }
+>();
+
+function streamName(symbol: SymbolInfo, period: TerminalPeriod): string {
+  return `${symbol.ticker.toLowerCase()}@kline_${periodToInterval(period)}`;
+}
+
+function openStream(name: string, callbacks: Set<BarCallback>): WebSocket {
+  const socket = new WebSocket(`wss://stream.binance.com:9443/ws/${name}`);
+  socket.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.e !== "kline") return;
+
+    const k = msg.k;
+    const bar: KLineData = {
+      timestamp: k.t,
+      open: parseFloat(k.o),
+      high: parseFloat(k.h),
+      low: parseFloat(k.l),
+      close: parseFloat(k.c),
+      volume: parseFloat(k.v),
+      turnover: parseFloat(k.q),
+    };
+    callbacks.forEach((callback) => callback(bar));
+  };
+  // Suppress errors from intentional closes (e.g. StrictMode remount)
+  socket.onerror = () => {};
+  return socket;
+}
 
 export const binanceDatafeed: Datafeed = {
   // signal is provided when a newer query cancels this one; ignored here
@@ -76,68 +104,31 @@ export const binanceDatafeed: Datafeed = {
     }));
   },
 
-  subscribe(
-    symbol: SymbolInfo,
-    period: TerminalPeriod,
-    callback: (data: KLineData) => void,
-  ) {
-    const interval = periodToInterval(period);
-    const stream = `${symbol.ticker.toLowerCase()}@kline_${interval}`;
-
-    // Close previous connection if the stream differs
-    if (ws && currentSubscription?.stream !== stream) {
-      ws.close();
-      ws = null;
+  subscribe(symbol, period, callback) {
+    const name = streamName(symbol, period);
+    const stream = streams.get(name);
+    if (stream && stream.socket.readyState <= WebSocket.OPEN) {
+      stream.callbacks.add(callback);
+      return;
     }
-
-    currentSubscription = {
-      stream,
-      symbol: symbol.ticker,
-      interval,
-      callback,
-    };
-
-    // Open a new WS if none exists or the previous one is closed/closing
-    if (
-      !ws ||
-      ws.readyState === WebSocket.CLOSED ||
-      ws.readyState === WebSocket.CLOSING
-    ) {
-      ws = new WebSocket(`wss://stream.binance.com:9443/ws/${stream}`);
-    }
-
-    ws.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.e !== "kline" || !currentSubscription) return;
-
-      const k = msg.k;
-      currentSubscription.callback({
-        timestamp: k.t,
-        open: parseFloat(k.o),
-        high: parseFloat(k.h),
-        low: parseFloat(k.l),
-        close: parseFloat(k.c),
-        volume: parseFloat(k.v),
-        turnover: parseFloat(k.q),
-      });
-    };
-
-    // Suppress errors from intentional closes (e.g. StrictMode remount)
-    ws.onerror = () => {};
+    // New stream, or its socket was dropped by the server: reopen it for
+    // everyone still listening.
+    const callbacks = stream?.callbacks ?? new Set<BarCallback>();
+    callbacks.add(callback);
+    streams.set(name, { socket: openStream(name, callbacks), callbacks });
   },
 
-  unsubscribe(symbol: SymbolInfo, period: TerminalPeriod) {
-    const interval = periodToInterval(period);
-    const stream = `${symbol.ticker.toLowerCase()}@kline_${interval}`;
+  unsubscribe(symbol, period, callback) {
+    const name = streamName(symbol, period);
+    const stream = streams.get(name);
+    if (!stream) return;
 
-    // Only close if we are unsubscribing from what is currently active
-    if (currentSubscription?.stream === stream) {
-      if (ws) {
-        ws.close();
-        ws = null;
-      }
-      currentSubscription = null;
-    }
+    if (callback) stream.callbacks.delete(callback);
+    else stream.callbacks.clear();
+    if (stream.callbacks.size > 0) return;
+
+    stream.socket.close();
+    streams.delete(name);
   },
 };
 

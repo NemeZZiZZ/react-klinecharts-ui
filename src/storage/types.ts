@@ -20,7 +20,8 @@ export interface StorageAdapter {
  * - `"settings"` — the `useKlinechartsUISettings` object (candle type, colors,
  *   axes, grid, tooltips, …).
  * - `"indicators"` — the active main/sub indicator lists, their pane ids,
- *   custom Y-axis bindings, and visibility overrides.
+ *   custom Y-axis bindings, visibility overrides, and
+ *   edited calc params.
  * - `"layouts"` — saved chart layouts managed by `useLayoutManager`. Layouts
  *   need more than one key, so unlike the slices above they do not use
  *   `key("layouts")` directly: the index lives at

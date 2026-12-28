@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { act } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useIndicators } from "./useIndicators";
+import { serializeChartLayout } from "../provider/layouts";
 
 describe("useIndicators — catalog & state", () => {
   it("exposes the available indicator lists", () => {
@@ -112,6 +113,103 @@ describe("useIndicators — catalog & state", () => {
       const [value] = call as [Record<string, unknown>, boolean];
       expect(value.yAxisId).toBe("rsi_axis");
       expect(result.current.getIndicatorAxis("EMA", true)).toBe("rsi_axis");
+    });
+
+    it("applies the remaining yAxis options to the axis it creates", () => {
+      const { result, chart } = renderHookWithProvider(() => useIndicators());
+      const yAxis = { id: "left_axis", position: "left" as const };
+
+      act(() => result.current.addMainIndicator("EMA", { yAxis }));
+      expect(chart.overrideYAxis).toHaveBeenLastCalledWith({
+        ...yAxis,
+        paneId: "candle_pane",
+      });
+
+      act(() => result.current.addSubIndicator("MACD", { yAxis }));
+      const paneId = result.current.activeSubIndicators.MACD;
+      expect(chart.overrideYAxis).toHaveBeenLastCalledWith({ ...yAxis, paneId });
+
+      act(() =>
+        result.current.bindIndicatorToNewAxis("MACD", false, {
+          id: "other_axis",
+          reverse: true,
+        }),
+      );
+      expect(chart.overrideYAxis).toHaveBeenLastCalledWith({
+        id: "other_axis",
+        reverse: true,
+        paneId,
+      });
+    });
+  });
+
+  describe("several calls in one tick", () => {
+    it("keeps every main and sub indicator added back to back", () => {
+      const { result } = renderHookWithProvider(() => useIndicators());
+      act(() => {
+        result.current.addMainIndicator("EMA");
+        result.current.addMainIndicator("SMA");
+        result.current.addSubIndicator("MACD");
+        result.current.addSubIndicator("RSI");
+      });
+      expect(result.current.activeMainIndicators).toEqual(
+        expect.arrayContaining(["MA", "EMA", "SMA"]),
+      );
+      expect(Object.keys(result.current.activeSubIndicators)).toEqual(
+        expect.arrayContaining(["MACD", "RSI"]),
+      );
+    });
+
+    it("keeps both visibility changes", () => {
+      const { result } = renderHookWithProvider(() => useIndicators());
+      act(() => result.current.addMainIndicator("EMA"));
+      act(() => {
+        result.current.setIndicatorVisible("MA", true, false);
+        result.current.setIndicatorVisible("EMA", true, false);
+      });
+      expect(result.current.isIndicatorVisible("MA", true)).toBe(false);
+      expect(result.current.isIndicatorVisible("EMA", true)).toBe(false);
+    });
+  });
+
+  describe("reorderSubIndicator", () => {
+    it("moves the pane without recreating it", () => {
+      const { result, chart } = renderHookWithProvider(() => useIndicators());
+      act(() => result.current.addSubIndicator("MACD"));
+      act(() => result.current.addSubIndicator("RSI"));
+      const names = Object.keys(result.current.activeSubIndicators);
+      const panes = { ...result.current.activeSubIndicators };
+      chart.createIndicator.mockClear();
+      chart.removeIndicator.mockClear();
+
+      act(() => result.current.reorderSubIndicator("RSI", "up"));
+
+      const after = result.current.activeSubIndicators;
+      expect(chart.removeIndicator).not.toHaveBeenCalled();
+      expect(chart.createIndicator).not.toHaveBeenCalled();
+      expect(after).toEqual(panes);
+      expect(Object.keys(after).indexOf("RSI")).toBe(names.indexOf("RSI") - 1);
+
+      const order = (id: string) => chart.getPaneOptions(id).order as number;
+      expect(order("candle_pane")).toBeLessThan(order(panes.RSI));
+      expect(order(panes.RSI)).toBeLessThan(order(panes.MACD));
+      // Panes added later keep klinecharts' default order of 0 and go last.
+      expect(order(panes.MACD)).toBeLessThan(0);
+    });
+
+    it("is what a saved layout records", () => {
+      const { result, chart } = renderHookWithProvider(() => useIndicators());
+      act(() => result.current.addSubIndicator("MACD"));
+      act(() => result.current.addSubIndicator("RSI"));
+      act(() => result.current.reorderSubIndicator("RSI", "up"));
+      const saved = serializeChartLayout({
+        chart: chart as never,
+        symbol: null,
+        period: "",
+        indicatorAxes: {},
+      });
+      const names = saved!.indicators.map((i) => i.name);
+      expect(names.indexOf("RSI")).toBeLessThan(names.indexOf("MACD"));
     });
   });
 });

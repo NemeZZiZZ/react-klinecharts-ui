@@ -4,6 +4,118 @@ All notable changes to **react-klinecharts-ui** are documented in this file.
 
 ---
 
+## 3.0.0 — Unreleased
+
+Major release: the result of a full audit of the code base. Most of it is bug
+fixes; the version is major because alerts are now bound to a symbol, layout
+functions report failed writes, and the minimum peer versions went up.
+
+### Breaking changes and migration
+
+- **React 18 and `klinecharts` 10.0.3 are required.** Peers were `react >=17`
+  and `klinecharts >=10.0.0`, but `useSyncExternalStore` needs React 18 and the
+  depth overlay uses `fixedZLevel`, added in `klinecharts` 10.0.3. `engines.node`
+  is now `>=18`. *Migration:* upgrade the peers.
+
+- **Alerts belong to a symbol; indicator alerts also to a period.** `addAlert`
+  stores the current `symbol` (and `period` for indicator targets), and an alert
+  is drawn and checked only on its own chart. Alerts saved by earlier versions
+  have no `symbol`: they are kept but do not fire. *Migration:* offer
+  `assignAlert(id)`, which binds such an alert to the open chart.
+
+- **`saveLayout` returns `null` and `renameLayout` returns `false` when the
+  write fails.** They used to report success. *Migration:* check the result.
+
+- **`loadLayout` also restores the symbol and the period** and clears the undo
+  history. Before it only restored indicators and drawings, although the docs
+  called a layout a full snapshot.
+
+- **The package is documented as client-only.** The former SSR recipe never
+  worked: `klinecharts` reads `window` on import. *Migration:* in Next.js use
+  `dynamic(..., { ssr: false })` inside a Client Component, see the README.
+
+- **Undo history records every removal of a drawing**, including right click
+  and a direct `chart.removeOverlay()`.
+
+- **`clearActiveTool` cancels the unfinished drawing.** It used to clear only
+  the hook state, so the next clicks still drew it.
+
+- **Undo/redo hotkeys act on one chart**, the one used last, and ignore events
+  that are already `defaultPrevented`. *Migration:* remove your own Ctrl+Z
+  handler if you have one, or call `preventDefault()` in it.
+
+- **`useFullscreen().isFullscreen` is about its own container only**, not about
+  any fullscreen element on the page.
+
+- **Saved chart settings apply without `useKlinechartsUISettings` mounted**, and
+  `onSettingsChange` fires once per change, not once per mounted hook.
+
+- **Replacing or removing the chart ends a replay session.**
+
+- **Auto-save marks its slot with `autoSave: true`.** Slots from earlier
+  versions have no mark, so one new "Auto-save" entry appears after upgrading;
+  the old one can be deleted.
+
+### Added
+
+- `assignAlert(id)` in `useAlerts`; `symbol` and `period` on `Alert`.
+- `Datafeed.unsubscribe` receives the subscribed function as an optional third
+  argument, so a feed can tell the chart from the watchlist when both follow the
+  same symbol and period. Existing feeds keep working. It is no longer called
+  for a series that was never subscribed.
+- Edited indicator parameters survive a reload (`params` in the `indicators`
+  storage namespace).
+
+### Fixed
+
+- **Layouts:** migration to a storage adapter no longer deletes old layouts when
+  the copy failed; a damaged layout is rejected before the chart is cleared;
+  drawings return to their own pane; unfinished drawings, comparison and script
+  indicators are not saved; auto-save reuses its slot after a reload and
+  refreshes its symbol and period.
+- **Alerts:** they do not fire during replay; an exception in one listener no
+  longer blocks the others or repeats every second; every bar since the last
+  check is examined, so crossings in a background tab are not missed.
+- **Loading:** no realtime subscription is opened after the chart is gone;
+  `isLoading` follows the current request only; late data of an old watchlist
+  subscription, search feed or script import is ignored; `state.datafeed`
+  follows the `datafeed` prop.
+- **Indicators:** custom default indicators appear on first load; Bollinger
+  bands and `TA.stdev` keep precision at high prices; `TA.rsi([])` returns `[]`;
+  Ichimoku accepts a negative displacement; the RSI_TV fill lines up with the
+  line; BOLL_TV, HMA, Ichimoku, SuperTrend, VWAP and Pivot Points use the symbol
+  precision; tooltip switches work; several `add*` calls in one tick all apply;
+  `yAxis` options besides `id` are applied; reordering keeps panes, their
+  heights and collapsed state.
+- **Drawing:** redo keeps drawing ids; undo returns a drawing to its pane; brush
+  strokes are simplified; no ghost drawings after clearing or switching tools;
+  the measure tool and the order and alert labels respect the symbol precision
+  and the axis side.
+- **Hotkeys:** undo and redo work with CapsLock, with Ctrl+Shift+Z on Windows
+  and Linux, and on non-Latin layouts; `supportedHotkeys` updates after
+  `registerHotkey`.
+- **Shared state:** selecting the same symbol again keeps undo history, the
+  comparison and the screenshot; replay can step back to the start, stops
+  without a chart, and restores its bars if the live reload fails; one measure
+  consumer unmounting no longer removes the line of another; a dragged order
+  line keeps its price after a chart change; `clearAnnotations` removes
+  annotations added in the same tick; `useCrosshair` drops the bar of the
+  previous series; failed comparison loads are logged.
+- **Chart sync:** the crosshair disappears on sibling charts when the cursor
+  leaves, and the blank space right of the last bar is mirrored.
+- **Types:** refs in the dispatch context and `containerRef` are writable under
+  `@types/react` 18.
+
+### Docs, examples and CI
+
+- The script editor is documented as a tool for trusted code. Shadowing globals
+  is not a security boundary.
+- The `klinecharts.init()` recipe no longer uses the removed `applyNewData()`.
+- Examples: one socket per stream shared by all subscribers, cancellable depth
+  requests, and a multi-chart page built on `WorkspaceProvider`.
+- CI builds the docs and tests the minimum peer versions; GitHub Pages deploys
+  only after CI passes on `main`.
+
 ## 2.4.1 — 2026-12-28
 
 Patch (dependency maintenance) release. No source code or public API changes;

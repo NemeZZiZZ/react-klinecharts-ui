@@ -1,15 +1,35 @@
 import type { Chart } from "klinecharts";
-import { DRAWING_GROUP_ID } from "./drawingOverlays";
+import { DRAWING_GROUP_ID, isFinishedDrawing } from "./drawingOverlays";
 import type { ResolvedStorage } from "../storage";
+import type { PartialSymbolInfo } from "./types";
 
 export const STORAGE_KEY_PREFIX = "klinecharts_layout:";
 export const INDEX_KEY = "klinecharts_layout_index";
 export const STATE_VERSION = "1.0";
 
+/** Name prefix of the indicators `useCompare` registers for its lines. */
+export const COMPARE_INDICATOR_PREFIX = "__cmp_";
+/** Name prefix of the indicator `useScriptEditor` registers for a script. */
+export const SCRIPT_INDICATOR_PREFIX = "_custom_script_active_";
+
+/**
+ * Indicators another hook owns and recreates itself. A layout must neither
+ * save them (their names are per-instance, so they cannot be restored) nor
+ * remove them (the owning hook would keep pointing at a missing line).
+ */
+export function isHelperIndicator(name: string): boolean {
+  return (
+    name.startsWith(COMPARE_INDICATOR_PREFIX) ||
+    name.startsWith(SCRIPT_INDICATOR_PREFIX)
+  );
+}
+
 export interface ChartLayoutState {
   version: string;
   meta: {
     symbol: string;
+    /** Full symbol info, so a restore keeps precision and custom fields. */
+    symbolInfo?: PartialSymbolInfo;
     period: string;
     timestamp: number;
     lastModified: number;
@@ -32,6 +52,8 @@ export interface ChartLayoutState {
     lock?: boolean;
     visible?: boolean;
     mode?: string;
+    /** Pane the drawing belongs to. Absent in layouts saved before 3.0. */
+    paneId?: string;
   }>;
 }
 
@@ -42,6 +64,8 @@ export interface LayoutEntry {
   period: string;
   timestamp: number;
   lastModified: number;
+  /** Set on the slot owned by auto-save, so it is found again after a reload. */
+  autoSave?: boolean;
   state: ChartLayoutState;
 }
 
@@ -60,7 +84,12 @@ export interface LayoutBackend {
   indexKey: string;
   entryPrefix: string;
   getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
+  /**
+   * Returns whether the value was really stored. Verified by reading it back:
+   * an adapter may swallow its own failures (the default one does when
+   * localStorage is unavailable).
+   */
+  setItem: (key: string, value: string) => boolean;
   removeItem: (key: string) => void;
 }
 
@@ -83,8 +112,10 @@ export function createLayoutBackend(
       setItem: (key: string, value: string) => {
         try {
           storage.adapter.setItem(key, value);
+          return storage.adapter.getItem(key) === value;
         } catch {
           // non-fatal: quota / remote hiccup
+          return false;
         }
       },
       removeItem: (key: string) => {
@@ -109,11 +140,13 @@ export function createLayoutBackend(
       }
     },
     setItem: (key: string, value: string) => {
-      if (typeof localStorage === "undefined") return;
+      if (typeof localStorage === "undefined") return false;
       try {
         localStorage.setItem(key, value);
+        return localStorage.getItem(key) === value;
       } catch {
         // non-fatal: quota/private-mode
+        return false;
       }
     },
     removeItem: (key: string) => {
@@ -134,7 +167,9 @@ export function readLayoutIds(backend: LayoutBackend | null): string[] {
     const parsed = raw ? JSON.parse(raw) : [];
     // Shape check: a corrupted index must degrade to "no layouts", not crash
     // every later .map/.filter on a non-array.
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
   } catch {
     return [];
   }
@@ -178,18 +213,64 @@ export function writeLayoutEntry(
   backend: LayoutBackend | null,
   id: string,
   entry: LayoutEntry,
-): void {
-  backend?.setItem(backend.entryPrefix + id, JSON.stringify(entry));
+): boolean {
+  if (!backend) return false;
+  try {
+    return backend.setItem(backend.entryPrefix + id, JSON.stringify(entry));
+  } catch {
+    // Not serializable (cyclic extendData, BigInt).
+    return false;
+  }
 }
 
 export function writeLayoutIndex(
   backend: LayoutBackend | null,
   ids: string[],
-): void {
+): boolean {
+  if (!backend) return false;
   // Dedupe on write: concurrent providers sharing one backend race the
   // read-modify-write on this index (no locking possible), and a duplicated
   // id is the mildest corruption — cheap insurance.
-  backend?.setItem(backend.indexKey, JSON.stringify([...new Set(ids)]));
+  return backend.setItem(backend.indexKey, JSON.stringify([...new Set(ids)]));
+}
+
+/**
+ * Store a new layout and list it in the index. All or nothing: when the index
+ * cannot be written the entry is removed again, since nothing would ever find it.
+ */
+export function createLayoutEntry(
+  backend: LayoutBackend | null,
+  entry: LayoutEntry,
+): boolean {
+  if (!writeLayoutEntry(backend, entry.id, entry)) {
+    // A write that failed halfway may still have left something behind.
+    deleteLayoutEntry(backend, entry.id);
+    return false;
+  }
+  if (!writeLayoutIndex(backend, [...readLayoutIds(backend), entry.id])) {
+    deleteLayoutEntry(backend, entry.id);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Whether every nested item of a stored state can be applied. Checked before
+ * the chart is cleared, so a corrupted layout never costs the current one.
+ */
+export function isRestorableLayoutState(state: ChartLayoutState): boolean {
+  const { indicators = [], drawings = [] } = state;
+  return (
+    Array.isArray(indicators) &&
+    indicators.every(
+      (i) =>
+        typeof i?.name === "string" &&
+        typeof i.paneId === "string" &&
+        (i.calcParams == null || Array.isArray(i.calcParams)),
+    ) &&
+    Array.isArray(drawings) &&
+    drawings.every((d) => typeof d?.name === "string" && Array.isArray(d.points))
+  );
 }
 
 export function deleteLayoutEntry(
@@ -208,7 +289,7 @@ export function generateLayoutId(): string {
 
 export interface SerializeChartLayoutParams {
   chart: Chart | null;
-  symbol: string;
+  symbol: PartialSymbolInfo | null;
   period: string;
   /** Custom Y-axis bindings (indicator id -> axis id) tracked by the provider. */
   indicatorAxes: Record<string, string>;
@@ -232,8 +313,16 @@ export function serializeChartLayout({
   // previous code called `getIndicatorByPaneId()`, which is not part of the
   // klinecharts public API, so its body never ran and indicators were never
   // serialized.
-  const allIndicators = chart.getIndicators();
+  // They come in creation order; a reorder only moves panes, so sort by pane.
+  const paneOrder = (paneId: string) => {
+    const options = chart.getPaneOptions(paneId);
+    return Array.isArray(options) ? 0 : (options?.order ?? 0);
+  };
+  const allIndicators = [...chart.getIndicators()].sort(
+    (a, b) => paneOrder(a.paneId) - paneOrder(b.paneId),
+  );
   for (const indicator of allIndicators) {
+    if (isHelperIndicator(indicator.name)) continue;
     // Persist a custom axis binding only when it was explicitly tracked
     // (avoids serializing the pane's default axis id).
     const yAxisId = indicatorAxes[indicator.id];
@@ -255,6 +344,7 @@ export function serializeChartLayout({
   const allOverlays = chart.getOverlays({ groupId: DRAWING_GROUP_ID });
   if (allOverlays) {
     for (const overlay of allOverlays) {
+      if (!isFinishedDrawing(overlay)) continue;
       drawings.push({
         name: overlay.name,
         points: overlay.points,
@@ -265,6 +355,7 @@ export function serializeChartLayout({
         ...(overlay.lock != null ? { lock: overlay.lock } : {}),
         ...(overlay.visible != null ? { visible: overlay.visible } : {}),
         ...(overlay.mode != null ? { mode: overlay.mode } : {}),
+        ...(overlay.paneId ? { paneId: overlay.paneId } : {}),
       });
     }
   }
@@ -272,7 +363,8 @@ export function serializeChartLayout({
   return {
     version: STATE_VERSION,
     meta: {
-      symbol,
+      symbol: symbol?.ticker ?? "",
+      ...(symbol ? { symbolInfo: symbol } : {}),
       period,
       timestamp: Date.now(),
       lastModified: Date.now(),
@@ -285,13 +377,43 @@ export function serializeChartLayout({
 /**
  * Content signature of a layout — persisted fields only: meta.timestamp /
  * lastModified are `Date.now()` stamps and would differ on every sweep,
- * making auto-save rewrite an unchanged layout forever.
+ * making auto-save rewrite an unchanged layout forever. `null` when the state
+ * cannot be serialized, and so cannot be saved either.
  */
-export function layoutContentSignature(state: ChartLayoutState): string {
-  return JSON.stringify({
-    symbol: state.meta.symbol,
-    period: state.meta.period,
-    indicators: state.indicators,
-    drawings: state.drawings,
-  });
+export function layoutContentSignature(state: ChartLayoutState): string | null {
+  try {
+    return JSON.stringify({
+      symbol: state.meta.symbol,
+      period: state.meta.period,
+      indicators: state.indicators,
+      drawings: state.drawings,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Auto-save slots in use by a mounted provider (ids are unique UUIDs). */
+const claimedAutoSaveIds = new Set<string>();
+
+/**
+ * Take over the auto-save slot a previous session left behind. Slots of other
+ * mounted providers are skipped: charts sharing one storage must not overwrite
+ * each other's auto-save.
+ */
+export function claimAutoSaveSlot(backend: LayoutBackend | null): string | null {
+  const slot = readAllLayoutEntries(backend).find(
+    (entry) => entry.autoSave && !claimedAutoSaveIds.has(entry.id),
+  );
+  if (!slot) return null;
+  claimedAutoSaveIds.add(slot.id);
+  return slot.id;
+}
+
+export function holdAutoSaveSlot(id: string): void {
+  claimedAutoSaveIds.add(id);
+}
+
+export function releaseAutoSaveSlot(id: string): void {
+  claimedAutoSaveIds.delete(id);
 }

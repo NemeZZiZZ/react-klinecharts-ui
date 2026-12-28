@@ -3,6 +3,7 @@ import type { IndicatorTemplate, KLineData } from "klinecharts";
 const vwap: IndicatorTemplate = {
   name: "VWAP",
   shortName: "VWAP",
+  series: "price",
   calcParams: [],
   figures: [{ key: "vwap", title: "VWAP: ", type: "line" }],
   calc: (dataList: KLineData[]) => {

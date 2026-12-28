@@ -4,6 +4,7 @@ import { slidingMinMax } from "./window";
 const ichimoku: IndicatorTemplate = {
   name: "Ichimoku",
   shortName: "Ichimoku",
+  series: "price",
   calcParams: [9, 26, 52, 26],
   figures: [
     { key: "tenkan", title: "Tenkan: ", type: "line" },
@@ -57,7 +58,7 @@ const ichimoku: IndicatorTemplate = {
       // look-ahead bias: at display position `index` the "future" close is
       // already `offset` bars in the past relative to the latest bar.
       const chikouIndex = index + offset;
-      if (chikouIndex < dataList.length) {
+      if (chikouIndex >= 0 && chikouIndex < dataList.length) {
         item.chikou = dataList[chikouIndex].close;
       }
 

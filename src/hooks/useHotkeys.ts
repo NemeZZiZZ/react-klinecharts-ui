@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   registerHotkey as registerHotkeyGlobal,
   getHotkey as getHotkeyGlobal,
@@ -31,6 +31,25 @@ export interface UseHotkeysReturn {
   getHotkeysConfig: () => Hotkey | null;
 }
 
+// klinecharts keeps one global hotkey registry and does not announce changes,
+// so registrations made through the hook are broadcast to every consumer here.
+const listeners = new Set<() => void>();
+let supportedSnapshot: string[] = [];
+
+function subscribeToHotkeys(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function readSupportedHotkeys(): string[] {
+  const current = getSupportedHotkeys();
+  const changed =
+    current.length !== supportedSnapshot.length ||
+    current.some((name, i) => name !== supportedSnapshot[i]);
+  if (changed) supportedSnapshot = [...current];
+  return supportedSnapshot;
+}
+
 /**
  * Headless hook for klinecharts v10 keyboard shortcuts (added in
  * klinecharts 10.0.0-beta3).
@@ -44,7 +63,14 @@ export function useHotkeys(): UseHotkeysReturn {
 
   const registerHotkey = useCallback((template: HotkeyTemplate) => {
     registerHotkeyGlobal(template);
+    listeners.forEach((listener) => listener());
   }, []);
+
+  const supportedHotkeys = useSyncExternalStore(
+    subscribeToHotkeys,
+    readSupportedHotkeys,
+    readSupportedHotkeys,
+  );
 
   const getHotkey = useCallback(
     (name: string) => getHotkeyGlobal(name) ?? null,
@@ -68,7 +94,7 @@ export function useHotkeys(): UseHotkeysReturn {
   return {
     registerHotkey,
     getHotkey,
-    supportedHotkeys: getSupportedHotkeys(),
+    supportedHotkeys,
     setHotkeysEnabled,
     getHotkeysConfig,
   };

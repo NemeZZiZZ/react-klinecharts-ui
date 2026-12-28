@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useLayoutManager, type LayoutEntry } from "./useLayoutManager";
-import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUI,
+  useKlinechartsUIDispatch,
+} from "../provider/ChartTerminalContext";
 import type { StorageAdapter } from "../storage";
 
 /** In-memory StorageAdapter with an inspectable backing map. */
@@ -329,5 +332,373 @@ describe("useLayoutManager — auto-save sweep", () => {
     expect(recreated).toHaveLength(1);
     expect(recreated[0]!.id).not.toBe(created!.id);
     expect(recreated[0]!.state.meta.symbol).toBe("BBB");
+  });
+});
+
+describe("useLayoutManager write failures", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("reports a failed save instead of returning an id that points at nothing", () => {
+    const adapter = memoryAdapter();
+    adapter.setItem = () => {
+      throw new Error("quota");
+    };
+    const { result } = renderHookWithProvider(() => useLayoutManager(), {
+      storage: { adapter },
+    });
+
+    let id: string | null = "unset";
+    act(() => {
+      id = result.current.saveLayout("Lost");
+    });
+
+    expect(id).toBeNull();
+    expect(result.current.layouts).toHaveLength(0);
+  });
+
+  it("detects an adapter that silently drops writes", () => {
+    const adapter = memoryAdapter();
+    adapter.setItem = () => {};
+    const { result } = renderHookWithProvider(() => useLayoutManager(), {
+      storage: { adapter },
+    });
+
+    let id: string | null = "unset";
+    act(() => {
+      id = result.current.saveLayout("Lost");
+    });
+
+    expect(id).toBeNull();
+  });
+
+  it("leaves no orphan entry behind when only the index write fails", () => {
+    const adapter = memoryAdapter();
+    const write = adapter.setItem;
+    adapter.setItem = (k, v) => {
+      if (k.endsWith("layout_index")) throw new Error("quota");
+      write(k, v);
+    };
+    const { result } = renderHookWithProvider(() => useLayoutManager(), {
+      storage: { adapter },
+    });
+
+    let id: string | null = "unset";
+    act(() => {
+      id = result.current.saveLayout("Half");
+    });
+
+    expect(id).toBeNull();
+    expect([...adapter.store.keys()].filter((k) => k.includes("layout:"))).toEqual([]);
+  });
+
+  it("returns null for a chart state that cannot be serialized", () => {
+    const { result, chart } = renderHookWithProvider(() => useLayoutManager());
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    chart.createOverlay({
+      name: "segment",
+      groupId: "drawing_tools",
+      points: [],
+      extendData: cyclic,
+    } as never);
+
+    let id: string | null = "unset";
+    act(() => {
+      id = result.current.saveLayout("Cyclic");
+    });
+
+    expect(id).toBeNull();
+  });
+
+  it("reports a failed rename and keeps the old name in the list", () => {
+    const adapter = memoryAdapter();
+    adapter.store.set("rkui:layout_index", JSON.stringify(["a"]));
+    adapter.store.set("rkui:layout:a", JSON.stringify(seedEntry("a", "Old")));
+    const { result } = renderHookWithProvider(() => useLayoutManager(), {
+      storage: { adapter },
+    });
+    adapter.setItem = () => {
+      throw new Error("quota");
+    };
+
+    let ok = true;
+    act(() => {
+      ok = result.current.renameLayout("a", "New");
+    });
+
+    expect(ok).toBe(false);
+    expect(result.current.layouts[0].name).toBe("Old");
+  });
+
+  it("keeps legacy layouts when the migration cannot write them", () => {
+    localStorage.setItem("klinecharts_layout_index", JSON.stringify(["l1"]));
+    localStorage.setItem(
+      "klinecharts_layout:l1",
+      JSON.stringify(seedEntry("l1", "Legacy")),
+    );
+    const adapter = memoryAdapter();
+    adapter.setItem = () => {
+      throw new Error("quota");
+    };
+
+    renderHookWithProvider(() => useLayoutManager(), { storage: { adapter } });
+
+    expect(localStorage.getItem("klinecharts_layout:l1")).toBeTruthy();
+    expect(localStorage.getItem("klinecharts_layout_index")).toBeTruthy();
+  });
+
+  it("migrates what it can and keeps the legacy copy of the rest", () => {
+    localStorage.setItem("klinecharts_layout_index", JSON.stringify(["ok", "big"]));
+    for (const id of ["ok", "big"]) {
+      localStorage.setItem(
+        `klinecharts_layout:${id}`,
+        JSON.stringify(seedEntry(id, id)),
+      );
+    }
+    const adapter = memoryAdapter();
+    const write = adapter.setItem;
+    adapter.setItem = (k, v) => {
+      if (k.endsWith("layout:big")) throw new Error("quota");
+      write(k, v);
+    };
+
+    renderHookWithProvider(() => useLayoutManager(), { storage: { adapter } });
+
+    expect(JSON.parse(adapter.store.get("rkui:layout_index")!)).toEqual(["ok"]);
+    expect(localStorage.getItem("klinecharts_layout:ok")).toBeNull();
+    expect(localStorage.getItem("klinecharts_layout:big")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("klinecharts_layout_index")!)).toEqual([
+      "big",
+    ]);
+  });
+});
+
+describe("useLayoutManager full snapshot restore", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const setup = () =>
+    renderHookWithProvider(() => ({
+      layout: useLayoutManager(),
+      ui: useKlinechartsUI(),
+      internals: useKlinechartsUIDispatch(),
+    }));
+
+  const store = (entry: LayoutEntry) => {
+    localStorage.setItem("klinecharts_layout_index", JSON.stringify([entry.id]));
+    localStorage.setItem(`klinecharts_layout:${entry.id}`, JSON.stringify(entry));
+  };
+
+  it("restores the saved symbol and period", () => {
+    const { result } = setup();
+    const [first, second] = result.current.ui.state.periods;
+    act(() => {
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA", pricePrecision: 3, exchange: "X" },
+      });
+      result.current.ui.dispatch({ type: "SET_PERIOD", period: first });
+    });
+    let id: string | null = null;
+    act(() => {
+      id = result.current.layout.saveLayout("Snap");
+    });
+    act(() => {
+      result.current.ui.dispatch({ type: "SET_SYMBOL", symbol: { ticker: "BBB" } });
+      result.current.ui.dispatch({ type: "SET_PERIOD", period: second });
+    });
+
+    act(() => {
+      result.current.layout.loadLayout(id!);
+    });
+
+    expect(result.current.ui.state.symbol).toMatchObject({
+      ticker: "AAA",
+      pricePrecision: 3,
+      exchange: "X",
+    });
+    expect(result.current.ui.state.period.label).toBe(first.label);
+  });
+
+  it("clears the undo history, whose ids no longer exist on the chart", () => {
+    const { result } = setup();
+    store(seedEntry("a", "A"));
+    act(() => {
+      result.current.ui.dispatch({ type: "SET_SYMBOL", symbol: { ticker: "TESTUSDT" } });
+    });
+    const undo = result.current.internals.undoRedoStoreRef.current;
+    act(() => {
+      undo.pushAction({ type: "overlay_added", data: {} } as never);
+    });
+    expect(undo.getUndoStack()).toHaveLength(1);
+
+    act(() => {
+      result.current.layout.loadLayout("a");
+    });
+
+    expect(undo.getUndoStack()).toHaveLength(0);
+  });
+
+  it("does not list an indicator the chart refused to create", () => {
+    const { result, chart } = setup();
+    const entry = seedEntry("a", "A");
+    entry.state.indicators = [
+      { paneId: "candle_pane", name: "GONE", calcParams: [], visible: true },
+    ];
+    store(entry);
+    vi.mocked(chart.createIndicator).mockReturnValueOnce(null);
+
+    act(() => {
+      result.current.layout.loadLayout("a");
+    });
+
+    expect(result.current.ui.state.mainIndicators).toEqual([]);
+  });
+
+  it("rejects a corrupted layout before touching the chart", () => {
+    const { result, chart } = setup();
+    chart.createOverlay({
+      name: "segment",
+      groupId: "drawing_tools",
+      points: [],
+    } as never);
+    const entry = seedEntry("a", "A");
+    (entry.state as unknown as Record<string, unknown>).indicators = [null];
+    store(entry);
+
+    let ok = true;
+    act(() => {
+      ok = result.current.layout.loadLayout("a");
+    });
+
+    expect(ok).toBe(false);
+    expect(chart.getOverlays({ groupId: "drawing_tools" })).toHaveLength(1);
+  });
+
+  it("restores an indicator-pane drawing onto the recreated pane", () => {
+    const { result, chart } = setup();
+    const paneId = "old_pane";
+    chart.createIndicator({ name: "RSI", id: "sub_RSI", paneId } as never, false);
+    chart.createOverlay({
+      name: "segment",
+      groupId: "drawing_tools",
+      paneId,
+      points: [{ timestamp: 1, value: 50 }],
+    } as never);
+    let id: string | null = null;
+    act(() => {
+      id = result.current.layout.saveLayout("Panes");
+    });
+
+    act(() => {
+      result.current.layout.loadLayout(id!);
+    });
+
+    const newPane = chart.getIndicators({ id: "sub_RSI" })[0].paneId;
+    expect(newPane).not.toBe(paneId);
+    expect(chart.getOverlays({ groupId: "drawing_tools" })[0].paneId).toBe(newPane);
+  });
+
+  it("does not save a drawing the user has not finished", () => {
+    const { result, chart } = setup();
+    chart.createOverlay({
+      name: "segment",
+      groupId: "drawing_tools",
+      points: [{ timestamp: 1, value: 1 }],
+      currentStep: 2,
+    } as never);
+
+    act(() => {
+      result.current.layout.saveLayout("Draft");
+    });
+
+    expect(result.current.layout.layouts[0].state.drawings).toEqual([]);
+  });
+
+  it("neither saves nor removes helper indicators owned by other hooks", () => {
+    const { result, chart } = setup();
+    chart.createIndicator(
+      { name: "__cmp_x_ETH", id: "helper", paneId: "candle_pane" } as never,
+      true,
+    );
+    let id: string | null = null;
+    act(() => {
+      id = result.current.layout.saveLayout("Clean");
+    });
+
+    expect(
+      result.current.layout.layouts[0].state.indicators.map((i) => i.name),
+    ).not.toContain("__cmp_x_ETH");
+
+    act(() => {
+      result.current.layout.loadLayout(id!);
+    });
+    expect(chart.getIndicators({ id: "helper" })).toHaveLength(1);
+  });
+});
+
+describe("useLayoutManager auto-save slot", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const setup = (adapter: StorageAdapter) =>
+    renderHookWithProvider(
+      () => ({
+        layout: useLayoutManager(),
+        ui: useKlinechartsUI(),
+      }),
+      { storage: { adapter } },
+    );
+  type Rendered = ReturnType<typeof setup>;
+  const setTicker = (r: Rendered, ticker: string) =>
+    act(() => {
+      r.result.current.ui.dispatch({ type: "SET_SYMBOL", symbol: { ticker } });
+    });
+  const sweep = () => act(() => void vi.advanceTimersByTime(5000));
+  const enable = (r: Rendered) =>
+    act(() => r.result.current.layout.setAutoSaveEnabled(true));
+
+  it("reuses the existing slot after a reload", () => {
+    const adapter = memoryAdapter();
+    const first = setup(adapter);
+    enable(first);
+    setTicker(first, "AAA");
+    sweep();
+    expect(first.result.current.layout.layouts).toHaveLength(1);
+    first.unmount();
+
+    const second = setup(adapter);
+    enable(second);
+    setTicker(second, "BBB");
+    sweep();
+
+    expect(JSON.parse(adapter.store.get("rkui:layout_index")!)).toHaveLength(1);
+    expect(second.result.current.layout.layouts[0].symbol).toBe("BBB");
+  });
+
+  it("retries on the next sweep when the write failed", () => {
+    const adapter = memoryAdapter();
+    const write = adapter.setItem;
+    const r = setup(adapter);
+    enable(r);
+    adapter.setItem = () => {
+      throw new Error("quota");
+    };
+    setTicker(r, "AAA");
+    sweep();
+    expect(r.result.current.layout.layouts).toHaveLength(0);
+
+    adapter.setItem = write;
+    sweep();
+
+    expect(r.result.current.layout.layouts).toHaveLength(1);
   });
 });

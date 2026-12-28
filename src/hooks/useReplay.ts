@@ -72,8 +72,13 @@ export interface UseReplayReturn {
 export function useReplay(options?: UseReplayOptions): UseReplayReturn {
   const maxBars = options?.maxBars;
   const { state, dispatch } = useKlinechartsUI();
-  const { replayIntervalRef, replaySavedDataRef, replayIndexRef, replayActiveRef } =
-    useKlinechartsUIDispatch();
+  const {
+    replayIntervalRef,
+    replaySavedDataRef,
+    replayIndexRef,
+    replayActiveRef,
+    stopReplay,
+  } = useKlinechartsUIDispatch();
 
   const { isReplaying, isPaused, speed, barIndex, totalBars } = state.replay;
 
@@ -193,41 +198,7 @@ export function useReplay(options?: UseReplayOptions): UseReplayReturn {
 
     // Start the playback interval
     startInterval(speed);
-  }, [state.chart, state.symbol, state.period, speed, startInterval, isReplaying, replaySavedDataRef, replayIndexRef, replayActiveRef, maxBars, dispatch]);
-
-  // Stop the replay session automatically when the symbol or period changes.
-  // The dataLoader reloads the chart with the new symbol's bars, but without
-  // this guard the playback interval keeps replaying the OLD symbol's saved
-  // data on top of it, silently mixing two symbols' candles.
-  useEffect(() => {
-    if (isReplaying) {
-      stopReplay();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.symbol, state.period]);
-
-  const stopReplay = useCallback(() => {
-    if (!state.chart) return;
-
-    clearInterval_();
-
-    // Restore original data. Flip the replay flag BEFORE resetData() so the
-    // replay-aware DataLoader delegates to the live datafeed, which reloads the
-    // original bars. (replayActiveRef is synced from state via an effect, which
-    // runs too late here, so we set it synchronously.)
-    replayActiveRef.current = false;
-    if (replaySavedDataRef.current.length > 0) {
-      state.chart.resetData();
-    }
-
-    replaySavedDataRef.current = [];
-    replayIndexRef.current = 0;
-
-    dispatch({
-      type: "SET_REPLAY",
-      replay: { isReplaying: false, isPaused: false, barIndex: 0, totalBars: 0 },
-    });
-  }, [state.chart, clearInterval_, replaySavedDataRef, replayIndexRef, replayActiveRef, dispatch]);
+  }, [state.chart, speed, startInterval, isReplaying, replaySavedDataRef, replayIndexRef, replayActiveRef, maxBars, dispatch]);
 
   const togglePause = useCallback(() => {
     if (!isReplaying) return;
@@ -251,14 +222,14 @@ export function useReplay(options?: UseReplayOptions): UseReplayReturn {
   const stepBackward = useCallback(() => {
     if (!isReplaying || !isPaused || !state.chart) return;
     const idx = replayIndexRef.current;
-    if (idx <= 1) return;
+    if (idx <= 0) return;
 
     // Shrink the replay window by one and reload — the replay-aware DataLoader
     // serves [0, idx - 1) from the saved buffer.
     replayIndexRef.current = idx - 1;
     state.chart.resetData();
     dispatch({ type: "SET_REPLAY", replay: { barIndex: idx - 1 } });
-  }, [isReplaying, isPaused, state.chart, replaySavedDataRef, replayIndexRef, dispatch]);
+  }, [isReplaying, isPaused, state.chart, replayIndexRef, dispatch]);
 
   const seekTo = useCallback(
     (targetIndex: number) => {

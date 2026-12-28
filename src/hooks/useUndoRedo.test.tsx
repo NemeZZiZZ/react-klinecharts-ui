@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { useEffect, type MutableRefObject, type ReactNode } from "react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useUndoRedo } from "./useUndoRedo";
+import { useIndicators } from "./useIndicators";
 import { KlinechartsUIProvider } from "../provider/ChartTerminalProvider";
 import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import type { UndoRedoListener } from "../provider/types";
@@ -241,5 +242,213 @@ describe("useUndoRedo", () => {
     });
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(true);
+  });
+});
+
+describe("useUndoRedo — several steps in one tick", () => {
+  it("undoes and redoes two indicator additions", () => {
+    const { result } = renderHookWithProvider(() => ({
+      history: useUndoRedo(),
+      indicators: useIndicators(),
+    }));
+    act(() => result.current.indicators.addMainIndicator("EMA"));
+    act(() => result.current.indicators.addMainIndicator("SMA"));
+
+    act(() => {
+      result.current.history.undo();
+      result.current.history.undo();
+    });
+    expect(result.current.indicators.activeMainIndicators).toEqual(["MA"]);
+
+    act(() => {
+      result.current.history.redo();
+      result.current.history.redo();
+    });
+    expect(result.current.indicators.activeMainIndicators).toEqual([
+      "MA",
+      "EMA",
+      "SMA",
+    ]);
+  });
+});
+
+type UndoRedoRef = MutableRefObject<ReturnType<typeof useUndoRedo> | null>;
+type DispatchRef = MutableRefObject<((action: KlinechartsUIAction) => void) | null>;
+
+function DispatchSlot({ dispatchRef }: { dispatchRef: DispatchRef }) {
+  const { dispatch } = useKlinechartsUIDispatch();
+  useEffect(() => {
+    dispatchRef.current = dispatch;
+  }, [dispatch, dispatchRef]);
+  return null;
+}
+
+/** Registers a mock chart that reports `dom` as its container. */
+function DomChartSlot({ dom }: { dom: HTMLElement }) {
+  const { dispatch } = useKlinechartsUIDispatch();
+  useEffect(() => {
+    const chart = createMockChart([]);
+    chart.getDom.mockReturnValue(dom);
+    dispatch({ type: "SET_CHART", chart: chart as never } as KlinechartsUIAction);
+  }, [dispatch, dom]);
+  return null;
+}
+
+const press = (init: KeyboardEventInit) => {
+  const event = new KeyboardEvent("keydown", {
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+  return event;
+};
+
+describe("undo/redo hotkeys: keyboard layouts", () => {
+  const setup = () => {
+    const ref: UndoRedoRef = { current: null };
+    render(
+      <KlinechartsUIProvider datafeed={idleDatafeed}>
+        <ChartSlot />
+        <UndoRedoSlot resultRef={ref} />
+      </KlinechartsUIProvider>,
+    );
+    act(() => ref.current!.pushAction({ type: "overlay_added", data: { id: "1" } }));
+    return ref;
+  };
+
+  it("undoes with CapsLock on", () => {
+    const ref = setup();
+    press({ key: "Z", code: "KeyZ" });
+    expect(ref.current!.canUndo).toBe(false);
+  });
+
+  it("redoes on Ctrl+Shift+Z, which browsers report as an uppercase key", () => {
+    const ref = setup();
+    press({ key: "z", code: "KeyZ" });
+    expect(ref.current!.canRedo).toBe(true);
+    press({ key: "Z", code: "KeyZ", shiftKey: true });
+    expect(ref.current!.canRedo).toBe(false);
+  });
+
+  it("falls back to the physical key on a non-Latin layout", () => {
+    const ref = setup();
+    press({ key: "я", code: "KeyZ" });
+    expect(ref.current!.canUndo).toBe(false);
+    press({ key: "н", code: "KeyY" });
+    expect(ref.current!.canUndo).toBe(true);
+  });
+
+  it("follows the letter, not the position, on a QWERTZ layout", () => {
+    const ref = setup();
+    press({ key: "z", code: "KeyY" });
+    expect(ref.current!.canUndo).toBe(false);
+  });
+
+  it("leaves a keystroke alone when the app already handled it", () => {
+    const ref = setup();
+    const event = new KeyboardEvent("keydown", {
+      key: "z",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    event.preventDefault();
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    expect(ref.current!.canUndo).toBe(true);
+  });
+});
+
+describe("undo/redo hotkeys: several charts on a page", () => {
+  const setup = () => {
+    const a: UndoRedoRef = { current: null };
+    const b: UndoRedoRef = { current: null };
+    const domA = document.createElement("div");
+    const domB = document.createElement("div");
+    document.body.append(domA, domB);
+    const view = render(
+      <>
+        <KlinechartsUIProvider key="a" datafeed={idleDatafeed}>
+          <DomChartSlot dom={domA} />
+          <UndoRedoSlot resultRef={a} />
+        </KlinechartsUIProvider>
+        <KlinechartsUIProvider key="b" datafeed={idleDatafeed}>
+          <DomChartSlot dom={domB} />
+          <UndoRedoSlot resultRef={b} />
+        </KlinechartsUIProvider>
+      </>,
+    );
+    act(() => a.current!.pushAction({ type: "overlay_added", data: { id: "a" } }));
+    act(() => b.current!.pushAction({ type: "overlay_added", data: { id: "b" } }));
+    return { a, b, domA, view };
+  };
+
+  it("undoes only in the chart that was edited last", () => {
+    const { a, b } = setup();
+    press({ key: "z", code: "KeyZ" });
+    expect(b.current!.canUndo).toBe(false);
+    expect(a.current!.canUndo).toBe(true);
+  });
+
+  it("undoes in the chart the user clicked last", () => {
+    const { a, b, domA } = setup();
+    act(() => {
+      domA.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    press({ key: "z", code: "KeyZ" });
+    expect(a.current!.canUndo).toBe(false);
+    expect(b.current!.canUndo).toBe(true);
+  });
+
+  it("falls back to a remaining chart once the active one unmounts", () => {
+    const { a, view } = setup();
+    view.rerender(
+      <>
+        <KlinechartsUIProvider key="a" datafeed={idleDatafeed}>
+          <UndoRedoSlot resultRef={a} />
+        </KlinechartsUIProvider>
+      </>,
+    );
+    press({ key: "z", code: "KeyZ" });
+    expect(a.current!.canUndo).toBe(false);
+  });
+});
+
+describe("undo history lifetime", () => {
+  const setup = () => {
+    const ref: UndoRedoRef = { current: null };
+    const dispatchRef: DispatchRef = { current: null };
+    render(
+      <KlinechartsUIProvider datafeed={idleDatafeed}>
+        <ChartSlot />
+        <UndoRedoSlot resultRef={ref} />
+        <DispatchSlot dispatchRef={dispatchRef} />
+      </KlinechartsUIProvider>,
+    );
+    act(() => dispatchRef.current!({ type: "SET_SYMBOL", symbol: { ticker: "AAA" } }));
+    act(() => ref.current!.pushAction({ type: "overlay_added", data: { id: "1" } }));
+    return { ref, dispatchRef };
+  };
+
+  it("survives re-selecting the same symbol", () => {
+    const { ref, dispatchRef } = setup();
+    act(() =>
+      dispatchRef.current!({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA", pricePrecision: 4 },
+      }),
+    );
+    expect(ref.current!.canUndo).toBe(true);
+  });
+
+  it("is dropped on a real symbol change", () => {
+    const { ref, dispatchRef } = setup();
+    act(() => dispatchRef.current!({ type: "SET_SYMBOL", symbol: { ticker: "BBB" } }));
+    expect(ref.current!.canUndo).toBe(false);
   });
 });

@@ -55,4 +55,28 @@ describe("useOrderLines", () => {
     // Old chart dropped the line via the unmount/chart-swap cleanup.
     expect(chart.removeOverlay).toHaveBeenCalledWith({ id });
   });
+
+  it("a dragged price survives a chart swap", () => {
+    const { result, chart } = renderHookWithProvider(
+      () => useOrderLinesWithDispatch(),
+      { initialData: bars(1000) },
+    );
+    let id: string | null = null;
+    act(() => {
+      id = result.current.createOrderLine({ price: 100, draggable: true });
+    });
+    const cfg = chart.createOverlay.mock.calls[0][0] as {
+      onPressedMoveEnd: (event: unknown) => void;
+    };
+    act(() => cfg.onPressedMoveEnd({ overlay: { points: [{ value: 180 }] } }));
+
+    const chart2 = createMockChart(bars(2000));
+    act(() =>
+      result.current.dispatch({ type: "SET_CHART", chart: chart2 } as never),
+    );
+
+    expect(chart2.getOverlays({ id })[0].points).toEqual([
+      { timestamp: 2240, value: 180 },
+    ]);
+  });
 });

@@ -78,6 +78,49 @@ yarn add react-klinecharts-ui klinecharts react-klinecharts
 > `klinecharts.init()`? The headless core never imports `react-klinecharts` —
 > see [Renderer-agnostic](#renderer-agnostic).
 
+Requirements: React 18+, `klinecharts` 10.0.3+, `react-klinecharts` 1.0+ (only
+for `ChartCanvas`), Node 18+ for your build tooling.
+
+### Next.js and server rendering
+
+The package is **client-only**: `klinecharts` reads `window` as soon as it is
+imported, so importing this library on a server throws
+`ReferenceError: window is not defined`. There is no server entry point.
+
+In Next.js load the component that uses the library with `ssr: false`. That
+option works only inside a Client Component, and a `"use client"` directive
+alone is not enough, because client components are still rendered on the server:
+
+```tsx
+// app/chart/ChartLoader.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+const TradingChart = dynamic(() => import("./TradingChart"), { ssr: false });
+
+export default function ChartLoader() {
+  return <TradingChart />;
+}
+```
+
+```tsx
+// app/chart/TradingChart.tsx: the only file that imports the library
+import { KlinechartsUIProvider } from "react-klinecharts-ui";
+import { ChartCanvas } from "react-klinecharts-ui/chart";
+import { datafeed } from "./datafeed";
+
+export default function TradingChart() {
+  return (
+    <KlinechartsUIProvider datafeed={datafeed} defaultSymbol={{ ticker: "BTCUSDT" }}>
+      <ChartCanvas style={{ height: 500 }} />
+    </KlinechartsUIProvider>
+  );
+}
+```
+
+Render `<ChartLoader />` from any page.
+
 ---
 
 ## Concept
@@ -138,22 +181,37 @@ function ChartView() {
 }
 ```
 
-**3. Direct `klinecharts.init()` (no `react-klinecharts` at all)** — for custom lifecycles, SSR/Next.js, or when you want zero extra dependencies:
+**3. Direct `klinecharts.init()` (no `react-klinecharts` at all)** — for custom lifecycles, or when you want zero extra dependencies:
 
 ```tsx
 import { useEffect, useRef } from "react";
 import { init, dispose } from "klinecharts";
-import { useKlinechartsUI } from "react-klinecharts-ui";
+import { useKlinechartsUI, createDataLoader } from "react-klinecharts-ui";
 
 function ChartView() {
-  const { dispatch, datafeed } = useKlinechartsUI();
+  const { state, dispatch, datafeed } = useKlinechartsUI();
+  const { chart, symbol, period, theme } = state;
   const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    const chart = init(ref.current!);
-    dispatch({ type: "SET_CHART", chart });          // the bridge
-    chart!.applyNewData(/* load bars yourself */);
-    return () => dispose(ref.current!);
-  }, []);
+    const container = ref.current!;
+    dispatch({ type: "SET_CHART", chart: init(container) }); // the bridge
+    return () => {
+      dispatch({ type: "SET_CHART", chart: null });
+      dispose(container);
+    };
+  }, [dispatch]);
+
+  // klinecharts loads data once it has a loader, a symbol and a period.
+  useEffect(() => {
+    chart?.setDataLoader(createDataLoader(datafeed, dispatch));
+  }, [chart, datafeed, dispatch]);
+  useEffect(() => {
+    if (symbol) chart?.setSymbol(symbol);
+  }, [chart, symbol]);
+  useEffect(() => chart?.setPeriod(period), [chart, period]);
+  useEffect(() => chart?.setStyles(theme), [chart, theme]);
+
   return <div ref={ref} style={{ height: 500 }} />;
 }
 ```
@@ -390,8 +448,17 @@ interface Datafeed {
     callback: (data: KLineData) => void,
   ): void;
 
-  /** Unsubscribe from real-time updates. */
-  unsubscribe(symbol: SymbolInfo, period: TerminalPeriod): void;
+  /**
+   * Unsubscribe from real-time updates. `callback` is the function that was
+   * passed to `subscribe`: the chart and the watchlist can follow the same
+   * symbol and period, so drop only this callback and close the stream when
+   * none are left.
+   */
+  unsubscribe(
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (data: KLineData) => void,
+  ): void;
 }
 ```
 
@@ -461,7 +528,9 @@ type KlinechartsUIAction =
   | { type: "SET_SUB_INDICATORS"; indicators: Record<string, string> }
   | { type: "SET_INDICATOR_AXES"; axes: Record<string, string> }
   | { type: "SET_INDICATOR_VISIBILITY"; visibility: Record<string, boolean> }
+  | { type: "SET_INDICATOR_PARAMS"; id: string; params?: number[] }
   | { type: "SET_ALERTS"; alerts: Alert[] }
+  | { type: "ASSIGN_ALERT"; id: string; binding: Pick<Alert, "symbol" | "period" | "createdAt"> }
   | { type: "SET_MEASURE"; measure: Partial<MeasureState> }
   | { type: "SET_REPLAY"; replay: Partial<ReplayState> }
   | { type: "SET_STYLES"; styles: DeepPartial<Styles> | undefined }
@@ -825,7 +894,7 @@ const {
 | `autoRetrigger`          | `boolean`                        | Re-arm the tool after finishing a shape (default `true`) |
 | `overlays`               | `DrawingOverlayInfo[]`           | Reactive list of drawings in the `drawing_tools` group |
 | `selectTool(name)`       | —                                | Start drawing via `chart.createOverlay`                 |
-| `clearActiveTool()`      | —                                | Deselect tool (local state only)                        |
+| `clearActiveTool()`      | —                                | Deselect the tool and cancel an unfinished drawing      |
 | `setMagnetMode(mode)`    | —                                | Change magnet mode for all existing and future drawings |
 | `toggleLock()`           | —                                | Toggle lock on all drawings                             |
 | `toggleVisibility()`     | —                                | Show/hide all drawings                                  |
@@ -949,7 +1018,7 @@ All setters immediately apply changes via `chart.setStyles(...)`.
 | ------------------- | ----------------------------------------------------------- |
 | `resetToDefaults()` | Reset all settings to defaults via `chart.setStyles(theme)` |
 
-> **Important:** Settings are stored in local `useState` inside the hook — they are not part of the provider's reducer state. The hook must be called unconditionally (not only when a dialog is open) to preserve settings across dialog open/close cycles. Changes trigger `onSettingsChange` from the provider.
+> **Note:** Settings live in a store owned by the provider, so every component calling the hook sees the same values and they survive dialog open/close cycles. The provider applies persisted settings to the chart even when no component calls the hook. Each change triggers the provider's `onSettingsChange` once.
 
 ---
 
@@ -1147,10 +1216,10 @@ const {
 | Property | Type | Description |
 |----------|------|-------------|
 | `layouts` | `LayoutEntry[]` | List of saved layout entries |
-| `saveLayout` | `(name: string) => string \| null` | Save current chart state; returns layout ID |
-| `loadLayout` | `(id: string) => boolean` | Load and apply a layout by ID |
+| `saveLayout` | `(name: string) => string \| null` | Save current chart state; returns the layout ID, or `null` when nothing was stored |
+| `loadLayout` | `(id: string) => boolean` | Restore a layout: symbol, period, indicators and drawings. Returns `false`, leaving the chart untouched, when the entry is missing or damaged |
 | `deleteLayout` | `(id: string) => void` | Delete a layout |
-| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout |
+| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout; returns `false` when the write failed |
 | `refreshLayouts` | `() => void` | Refresh the list from the persistence backend |
 | `autoSaveEnabled` | `boolean` | Whether auto-save is enabled |
 | `setAutoSaveEnabled` | `(enabled: boolean) => void` | Toggle auto-save |
@@ -1165,6 +1234,7 @@ interface LayoutEntry {
   period: string;
   timestamp: number;
   lastModified: number;
+  autoSave?: boolean; // the slot owned by auto-save
   state: ChartLayoutState;
 }
 ```
@@ -1174,9 +1244,31 @@ interface LayoutEntry {
 ```typescript
 interface ChartLayoutState {
   version: string;
-  meta: { symbol: string; period: string; timestamp: number; lastModified: number };
-  indicators: Array<{ paneId: string; name: string; calcParams: any[]; visible: boolean }>;
-  drawings: Array<{ name: string; points: any[]; styles?: any; extendData?: any }>;
+  meta: {
+    symbol: string;
+    symbolInfo?: PartialSymbolInfo;
+    period: string; // period label
+    timestamp: number;
+    lastModified: number;
+  };
+  indicators: Array<{
+    paneId: string;
+    name: string;
+    calcParams: any[];
+    visible: boolean;
+    styles?: any;
+    yAxisId?: string;
+  }>;
+  drawings: Array<{
+    name: string;
+    points: any[];
+    styles?: any;
+    extendData?: any;
+    lock?: boolean;
+    visible?: boolean;
+    mode?: string;
+    paneId?: string;
+  }>;
 }
 ```
 
@@ -1186,7 +1278,11 @@ interface ChartLayoutState {
 
 Pine Script-style custom indicator editor. Users write plain JavaScript function bodies that receive `TA`, `dataList` (array of `KLineData`), and `params` (parsed from a comma-separated string). The script must return an array of objects — one per candle, each key becomes a chart series.
 
-Scripts execute inside a sandboxed `new Function()` with dangerous globals shadowed: `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`, `importScripts`, `self`, `caches`, `indexedDB`.
+Scripts run in the page through `new Function()`. A few globals (`fetch`,
+`XMLHttpRequest`, `WebSocket`, `Worker`, `SharedWorker`, `importScripts`, `self`,
+`caches`, `indexedDB`) are shadowed to catch accidental use, but this is **not a
+security sandbox**: a script can still reach the page, its storage and the
+network. Run only code you or your user trusts, never scripts from other people.
 
 ```typescript
 import { useScriptEditor } from "react-klinecharts-ui";
@@ -1456,7 +1552,9 @@ At higher speeds steps are grouped so the chart reloads at most 6 times per seco
 
 Client-side price alerts. Draws a **labelled** locked horizontal line (price tag on the Y-axis + a bell-marked caption above the line) on the chart for each alert and polls the latest candle once per second, firing a callback when the price crosses the alert level. Crossing detection uses the previous (final) bar's close as the baseline and counts the forming bar's `high`/`low` as touching the level, so a wick that pierces the level and comes back between two ticks still fires. This is the primary hook for reacting to price events — e.g. forwarding a buy/sell signal to your backend or triggering a push notification (see [Backend Signals & Notifications](#backend-signals--notifications)).
 
-> **Multi-instance safe.** The alert list lives in the shared store (`state.alerts`) and the crossing poller is owned by the provider (one poller, active only while alerts exist), so multiple `useAlerts()` instances share one list. Note: `onAlertTriggered` registers a **single** listener — the last registration wins.
+> **Multi-instance safe.** The alert list lives in the shared store (`state.alerts`) and the crossing poller is owned by the provider (one poller, active only while alerts exist), so multiple `useAlerts()` instances share one list. `onAlertTriggered` adds a listener and returns an unsubscribe function; every registered listener is called.
+
+> **Bound to a symbol.** An alert belongs to the symbol that was open when it was created, and an indicator alert also to its period. It is drawn and checked only while the chart shows that symbol (and period), and never during replay. Alerts stored by versions before 3.0 have no `symbol`: they stay in the list but do not fire until you call `assignAlert(id)`, which binds them to the symbol that is open now.
 
 > **No manual overlay registration.** The `alertLine` overlay template the hook draws with is registered automatically (both by `registerExtensions()` and lazily inside `useAlerts` before the first overlay is created) — you don't need to pass it through the provider's `overlays` prop.
 
@@ -1466,6 +1564,7 @@ import { useAlerts } from "react-klinecharts-ui";
 const {
   alerts,
   addAlert,
+  assignAlert,
   removeAlert,
   clearAlerts,
   onAlertTriggered,
@@ -1480,9 +1579,10 @@ addAlert(70000, "crossing_up", "Take profit", {
   showBell: true,
 });
 
-onAlertTriggered((alert) => {
+const off = onAlertTriggered((alert) => {
   console.log("Alert fired:", alert.message, alert.price);
 });
+// later: off();
 ```
 
 #### Return type: `UseAlertsReturn`
@@ -1490,10 +1590,11 @@ onAlertTriggered((alert) => {
 | Property | Type | Description |
 |----------|------|-------------|
 | `alerts` | `Alert[]` | Current alerts (active and triggered) |
-| `addAlert` | `(price: number, condition: AlertCondition, message?: string, extendData?: AlertLineExtendData) => string` | Create an alert at a price level; returns its id (returns `""` and creates nothing for a non-finite price). The optional `extendData` customizes the line/label look |
+| `addAlert` | `(price: number, condition: AlertCondition, message?: string, extendData?: AlertLineExtendData, target?: AlertTarget) => string` | Create an alert at a price level; returns its id (returns `""` and creates nothing for a non-finite price). The optional `extendData` customizes the line/label look, `target` watches an indicator figure instead of the price |
+| `assignAlert` | `(id: string) => boolean` | Bind an alert to the open symbol (and period, for an indicator target); `false` if the alert or the symbol is unknown |
 | `removeAlert` | `(id: string) => void` | Remove a single alert and its chart line |
 | `clearAlerts` | `() => void` | Remove all alerts |
-| `onAlertTriggered` | `(callback: (alert: Alert) => void) => void` | Register a callback fired once when an alert's condition is met |
+| `onAlertTriggered` | `(callback: (alert: Alert) => void) => () => void` | Add a listener called once when an alert's condition is met; returns an unsubscribe |
 
 #### Types
 
@@ -1506,8 +1607,14 @@ interface Alert {
   condition: AlertCondition;
   message?: string;
   triggered: boolean;
+  /** Ticker the alert belongs to. Without it the alert never fires. */
+  symbol?: string;
+  /** Period label; set for indicator targets only. */
+  period?: string;
   /** Visual style of the alert line; persisted so it survives undo/redo & layout presets. */
   extendData?: AlertLineExtendData;
+  target?: AlertTarget;
+  createdAt?: number;
 }
 
 interface AlertLineExtendData {

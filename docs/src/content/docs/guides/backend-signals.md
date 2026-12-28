@@ -75,10 +75,9 @@ placement) or fire a push notification — all inside the
 function PriceAlertBridge() {
   const { addAlert, onAlertTriggered } = useAlerts();
 
+  // Listen for as long as the component is mounted.
   useEffect(() => {
-    addAlert(65000, "crossing_up", "BTC > 65k");
-
-    onAlertTriggered(async (alert) => {
+    return onAlertTriggered(async (alert) => {
       // 1. Notify your backend (e.g. to place/adjust an order)
       await fetch("https://api.example.com/signals", {
         method: "POST",
@@ -91,9 +90,13 @@ function PriceAlertBridge() {
         new Notification("Price alert", { body: alert.message });
       }
     });
-  }, [addAlert, onAlertTriggered]);
+  }, [onAlertTriggered]);
 
-  return null;
+  return (
+    <button onClick={() => addAlert(65000, "crossing_up", "BTC > 65k")}>
+      Alert me at 65k
+    </button>
+  );
 }
 ```
 

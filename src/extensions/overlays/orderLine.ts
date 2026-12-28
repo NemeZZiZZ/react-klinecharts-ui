@@ -72,7 +72,7 @@ const orderLine: OverlayTemplate = {
   needDefaultPointFigure: false,
   needDefaultXAxisFigure: false,
   needDefaultYAxisFigure: false,
-  createYAxisFigures: ({ chart, overlay, coordinates }) => {
+  createYAxisFigures: ({ chart, overlay, coordinates, bounding, yAxis }) => {
     if (coordinates.length < 1) return [];
     const y = coordinates[0].y;
     const price = overlay.points[0]?.value;
@@ -81,14 +81,17 @@ const orderLine: OverlayTemplate = {
     const color = d.color ?? "rgba(255, 165, 0, 0.85)";
     const m = d.mark;
     const precision = chart.getSymbol()?.pricePrecision ?? 2;
+    // The mark sits on the axis edge that touches the chart, which depends on
+    // the axis position and on whether it is drawn inside the pane.
+    const fromZero = yAxis?.isFromZero() ?? true;
     return [
       {
         type: "text",
         attrs: {
-          x: 0,
+          x: fromZero ? 0 : bounding.width,
           y,
           text: price.toFixed(precision),
-          align: "left",
+          align: fromZero ? "left" : "right",
           baseline: "middle",
         },
         styles: {

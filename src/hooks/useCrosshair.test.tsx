@@ -176,3 +176,64 @@ describe("useCrosshair", () => {
     });
   });
 });
+
+describe("useCrosshair: series changes", () => {
+  async function hoverFirstSeries() {
+    const view = renderHookWithProvider(
+      () => ({ ...useCrosshair(), dispatch: useKlinechartsUIDispatch().dispatch }),
+      { initialData: bars },
+    );
+    act(() =>
+      view.result.current.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA", pricePrecision: 2 },
+      } as never),
+    );
+    view.chart.__setData(bars);
+    view.chart.convertFromPixel.mockReturnValue([
+      { dataIndex: 1, timestamp: 2000 },
+    ]);
+    await emit(view.chart, { x: 120, y: 40, paneId: "candle_pane" });
+    expect(view.result.current.barData).not.toBeNull();
+    return view;
+  }
+
+  it("drops the bar of the previous symbol", async () => {
+    const { result } = await hoverFirstSeries();
+
+    act(() =>
+      result.current.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "BBB", pricePrecision: 2 },
+      } as never),
+    );
+
+    expect(result.current.barData).toBeNull();
+  });
+
+  it("drops the bar of the previous chart", async () => {
+    const { result } = await hoverFirstSeries();
+
+    act(() =>
+      result.current.dispatch({
+        type: "SET_CHART",
+        chart: createMockChart(bars),
+      } as never),
+    );
+
+    expect(result.current.barData).toBeNull();
+  });
+
+  it("keeps the bar when the same symbol is selected again", async () => {
+    const { result } = await hoverFirstSeries();
+
+    act(() =>
+      result.current.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA", pricePrecision: 2 },
+      } as never),
+    );
+
+    expect(result.current.barData).not.toBeNull();
+  });
+});

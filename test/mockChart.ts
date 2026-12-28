@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type { KLineData } from "klinecharts";
 
 /**
@@ -8,44 +8,51 @@ import type { KLineData } from "klinecharts";
  *
  * Only the methods the hooks actually call are implemented; extend as needed.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type MockFn = Mock<(...args: any[]) => any>;
+
 export interface MockChart {
-  getDataList: ReturnType<typeof vi.fn>;
-  getSymbol: ReturnType<typeof vi.fn>;
-  getDom: ReturnType<typeof vi.fn>;
-  resetData: ReturnType<typeof vi.fn>;
-  createOverlay: ReturnType<typeof vi.fn>;
-  removeOverlay: ReturnType<typeof vi.fn>;
-  getOverlays: ReturnType<typeof vi.fn>;
-  overrideOverlay: ReturnType<typeof vi.fn>;
-  createIndicator: ReturnType<typeof vi.fn>;
-  removeIndicator: ReturnType<typeof vi.fn>;
-  getIndicators: ReturnType<typeof vi.fn>;
-  overrideIndicator: ReturnType<typeof vi.fn>;
-  getSize: ReturnType<typeof vi.fn>;
-  setPaneOptions: ReturnType<typeof vi.fn>;
-  subscribeAction: ReturnType<typeof vi.fn>;
-  unsubscribeAction: ReturnType<typeof vi.fn>;
-  setStyles: ReturnType<typeof vi.fn>;
-  setTimezone: ReturnType<typeof vi.fn>;
-  getTimezone: ReturnType<typeof vi.fn>;
-  setLocale: ReturnType<typeof vi.fn>;
-  getLocale: ReturnType<typeof vi.fn>;
-  resize: ReturnType<typeof vi.fn>;
-  getVisibleRange: ReturnType<typeof vi.fn>;
-  getBarSpace: ReturnType<typeof vi.fn>;
-  overrideXAxis: ReturnType<typeof vi.fn>;
-  overrideYAxis: ReturnType<typeof vi.fn>;
-  createYAxis: ReturnType<typeof vi.fn>;
-  removeYAxis: ReturnType<typeof vi.fn>;
-  getYAxes: ReturnType<typeof vi.fn>;
-  scrollToTimestamp: ReturnType<typeof vi.fn>;
-  scrollToRealTime: ReturnType<typeof vi.fn>;
-  setSymbol: ReturnType<typeof vi.fn>;
-  executeAction: ReturnType<typeof vi.fn>;
-  setBarSpace: ReturnType<typeof vi.fn>;
-  convertFromPixel: ReturnType<typeof vi.fn>;
-  convertToPixel: ReturnType<typeof vi.fn>;
-  getConvertPictureUrl: ReturnType<typeof vi.fn>;
+  getDataList: MockFn;
+  getSymbol: MockFn;
+  getPeriod: MockFn;
+  getDom: MockFn;
+  resetData: MockFn;
+  createOverlay: MockFn;
+  removeOverlay: MockFn;
+  getOverlays: MockFn;
+  overrideOverlay: MockFn;
+  createIndicator: MockFn;
+  removeIndicator: MockFn;
+  getIndicators: MockFn;
+  overrideIndicator: MockFn;
+  getSize: MockFn;
+  setPaneOptions: MockFn;
+  getPaneOptions: MockFn;
+  subscribeAction: MockFn;
+  unsubscribeAction: MockFn;
+  setStyles: MockFn;
+  setTimezone: MockFn;
+  getTimezone: MockFn;
+  setLocale: MockFn;
+  getLocale: MockFn;
+  resize: MockFn;
+  getVisibleRange: MockFn;
+  getBarSpace: MockFn;
+  overrideXAxis: MockFn;
+  overrideYAxis: MockFn;
+  createYAxis: MockFn;
+  removeYAxis: MockFn;
+  getYAxes: MockFn;
+  scrollToTimestamp: MockFn;
+  scrollByDistance: MockFn;
+  getOffsetRightDistance: MockFn;
+  scrollToRealTime: MockFn;
+  setSymbol: MockFn;
+  executeAction: MockFn;
+  setBarSpace: MockFn;
+  convertFromPixel: MockFn;
+  convertToPixel: MockFn;
+  getConvertPictureUrl: MockFn;
   __data: KLineData[];
   /** Replace the mock's underlying data list (e.g. to simulate a reload). */
   __setData: (next: KLineData[]) => void;
@@ -54,6 +61,7 @@ export interface MockChart {
 
 export function createMockChart(initialData: KLineData[] = []): MockChart {
   let data: KLineData[] = [...initialData];
+  const paneOptions = new Map<string, Record<string, unknown>>();
   let actions: Record<string, ((...args: unknown[]) => void) | undefined> = {};
   let overlaySeq = 0;
   const overlays: Map<string, Record<string, unknown>> = new Map();
@@ -79,6 +87,7 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
     },
     getDataList: vi.fn(() => data),
     getSymbol: vi.fn(() => ({ ticker: "TESTUSDT", pricePrecision: 2, volumePrecision: 8 })),
+    getPeriod: vi.fn(() => ({ span: 1, type: "minute" })),
     // klinecharts v10: getDom() returns the chart's root container element.
     // Defaults to null; tests override it (or rely on the null guard).
     getDom: vi.fn(() => null),
@@ -93,14 +102,20 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       return id;
     }),
     removeOverlay: vi.fn((filter: Record<string, unknown>) => {
+      // Like klinecharts, `onRemoved` fires for every removal, while the
+      // overlay is still listed.
+      const drop = (id: string, cfg: Record<string, unknown>) => {
+        (cfg.onRemoved as ((e: unknown) => void) | undefined)?.({ overlay: cfg });
+        overlays.delete(id);
+      };
       if (!filter || Object.keys(filter).length === 0) {
-        overlays.clear();
+        for (const [id, cfg] of overlays) drop(id, cfg);
         return;
       }
       for (const key of Object.keys(filter)) {
         // simplistic: drop overlays whose stored field matches the filter value
         for (const [id, cfg] of overlays) {
-          if (cfg[key] === filter[key]) overlays.delete(id);
+          if (cfg[key] === filter[key]) drop(id, cfg);
         }
       }
     }),
@@ -147,7 +162,11 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       }
     }),
     getSize: vi.fn((_paneId?: string) => ({ width: 800, height: 200 })),
-    setPaneOptions: vi.fn(() => {}),
+    setPaneOptions: vi.fn((options: Record<string, unknown>) => {
+      const id = options.id as string;
+      paneOptions.set(id, { ...paneOptions.get(id), ...options });
+    }),
+    getPaneOptions: vi.fn((id: string) => paneOptions.get(id) ?? null),
     subscribeAction: vi.fn((type: string, cb: (...args: unknown[]) => void) => {
       actions[type] = cb;
     }),
@@ -187,6 +206,8 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       return list;
     }),
     scrollToTimestamp: vi.fn(() => {}),
+    scrollByDistance: vi.fn(() => {}),
+    getOffsetRightDistance: vi.fn(() => 0),
     scrollToRealTime: vi.fn(() => {}),
     setSymbol: vi.fn(() => {}),
     // Crosshair mirroring: executeAction('onCrosshairChange', crosshair).

@@ -1,6 +1,6 @@
 {
   "name": "react-klinecharts-ui",
-  "version": "2.4.1",
+  "version": "3.0.0",
   "description": "Headless React components for building financial trading terminals with klinecharts",
   "author": "NemeZZiZZ",
   "repository": {
@@ -62,9 +62,9 @@
     "test:coverage": "vitest run --coverage"
   },
   "peerDependencies": {
-    "klinecharts": ">=10.0.0",
-    "react": ">=17.0.0",
-    "react-dom": ">=17.0.0",
+    "klinecharts": ">=10.0.3",
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0",
     "react-klinecharts": ">=1.0.0"
   },
   "devDependencies": {
@@ -93,7 +93,7 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.24.0",
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "sideEffects": false,
   "keywords": [

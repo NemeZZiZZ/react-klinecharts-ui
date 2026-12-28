@@ -201,9 +201,11 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
       dom.dispatchEvent(new Event("mouseleave"));
     });
 
-    // An empty crosshair payload drops the paneId → the target's crosshair
-    // figures clear on the next redraw (and no action re-emits → no echo).
-    expect(target.executeAction).toHaveBeenCalledWith("onCrosshairChange", {});
+    // Only a call WITHOUT a payload clears the crosshair: klinecharts fills a
+    // missing paneId of any object, `{}` included, with the candle pane.
+    expect(target.executeAction.mock.calls).toEqual([
+      ["onCrosshairChange", undefined],
+    ]);
   });
 
   it("does NOT clear siblings on mouseleave when the crosshair channel is off", () => {
@@ -262,6 +264,38 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     expect(target.scrollToTimestamp).toHaveBeenCalledWith(1540, 0); // index 9
+  });
+
+  it("repeats the blank space right of the last bar", () => {
+    const source = createMockChart(bars(10));
+    const target = createMockChart(bars(10));
+    source.getOffsetRightDistance.mockReturnValue(32);
+    source.getVisibleRange.mockReturnValue({
+      from: 6,
+      to: 10,
+      realFrom: 6,
+      realTo: 14,
+    });
+
+    render(<Scene source={source} target={target} />);
+    act(() => {
+      emitAction(source, "onScroll", { distance: 12 });
+    });
+
+    expect(target.scrollByDistance.mock.calls).toEqual([[-32]]);
+  });
+
+  it("adds no blank space when the source has none", () => {
+    const source = createMockChart(bars(10));
+    const target = createMockChart(bars(10));
+
+    render(<Scene source={source} target={target} />);
+    act(() => {
+      emitAction(source, "onScroll", { distance: 12 });
+    });
+
+    expect(target.scrollToTimestamp).toHaveBeenCalled();
+    expect(target.scrollByDistance).not.toHaveBeenCalled();
   });
 
   it("skips the broadcast when the source has no data", () => {

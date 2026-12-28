@@ -8,13 +8,20 @@ import type { Chart } from "klinecharts";
 let capturedOnReady: ((chart: Chart) => void) | null = null;
 let lastProps: Record<string, unknown> = {};
 
-vi.mock("react-klinecharts", () => ({
-  KLineChart: (props: Record<string, unknown> & { children?: ReactNode }) => {
-    capturedOnReady = props.onReady as (chart: Chart) => void;
-    lastProps = props;
-    return props.children ?? null;
-  },
-}));
+vi.mock("react-klinecharts", async () => {
+  const { forwardRef } = await import("react");
+  return {
+    // forwardRef like the real component: React 18 passes no `ref` prop.
+    KLineChart: forwardRef(function KLineChart(
+      props: Record<string, unknown> & { children?: ReactNode },
+      ref,
+    ) {
+      capturedOnReady = props.onReady as (chart: Chart) => void;
+      lastProps = { ...props, ref };
+      return props.children ?? null;
+    }),
+  };
+});
 
 // Import AFTER the mock is registered.
 import { ChartCanvas, type ChartCanvasProps } from "./ChartCanvas";
@@ -124,8 +131,6 @@ describe("ChartCanvas", () => {
   });
 
   it("forwards a ref to <KLineChart> (Chart instance ref forwarding)", () => {
-    // Under React 19 the ref flows to the mocked function component as a
-    // regular prop, so passthrough is observable via lastProps.
     const ref = createRef<Chart>();
     renderCanvasWithProps({ ref });
     expect(lastProps.ref).toBe(ref);
@@ -198,5 +203,66 @@ describe("ChartCanvas", () => {
 
       warnSpy.mockRestore();
     });
+  });
+
+  it("re-creates indicators with the user's edited calcParams", () => {
+    const { chart, getCtx } = renderCanvas();
+    act(() => {
+      getCtx()!.dispatch({ type: "SET_MAIN_INDICATORS", indicators: ["MA"] });
+      getCtx()!.dispatch({
+        type: "SET_INDICATOR_PARAMS",
+        id: "main_MA",
+        params: [7, 21],
+      });
+    });
+    act(() => capturedOnReady!(chart as unknown as Chart));
+
+    expect(chart.createIndicator).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "main_MA", calcParams: [7, 21] }),
+      true,
+    );
+  });
+});
+
+describe("ChartCanvas — teardown", () => {
+  it("discards a history request that settles after unmount and clears isLoading", async () => {
+    // klinecharts opens the realtime subscription from the init callback, even
+    // on a disposed chart, so a late callback leaks a subscription.
+    let resolveHistory!: (data: never[]) => void;
+    const feed: Datafeed = {
+      ...fakeDatafeed(),
+      getHistoryKLineData: () => new Promise((r) => (resolveHistory = r)),
+    };
+    let latest: ReturnType<typeof useKlinechartsUI> | null = null;
+    const view = (mounted: boolean) => (
+      <KlinechartsUIProvider datafeed={feed}>
+        {mounted && <ChartCanvas />}
+        <StateProbe onState={(s) => (latest = s)} />
+      </KlinechartsUIProvider>
+    );
+    const { rerender } = render(view(true));
+    const loader = lastProps.dataLoader as {
+      getBars: (params: unknown) => Promise<void>;
+    };
+    const callback = vi.fn();
+    let request!: Promise<void>;
+    act(() => {
+      request = loader.getBars({
+        type: "init",
+        symbol: { ticker: "T" },
+        period: { span: 1, type: "minute" },
+        callback,
+      });
+    });
+    expect(latest!.state.isLoading).toBe(true);
+
+    rerender(view(false));
+    expect(latest!.state.isLoading).toBe(false);
+
+    await act(async () => {
+      resolveHistory([]);
+      await request;
+    });
+    expect(callback).not.toHaveBeenCalled();
   });
 });

@@ -78,10 +78,10 @@ const rsiTv: IndicatorTemplate = {
     chart,
     indicator,
     bounding,
+    xAxis,
     yAxis,
   }: any): boolean => {
     const { from, to } = chart.getVisibleRange();
-    const barSpace = chart.getBarSpace();
     const resultData = indicator.result as Array<{
       rsi: number | null;
     } | null>;
@@ -92,9 +92,6 @@ const rsiTv: IndicatorTemplate = {
 
     const left = bounding.left;
     const right = bounding.left + bounding.width;
-
-    const getX = (i: number): number =>
-      right - barSpace.halfBar - (to - 1 - i) * barSpace.bar;
 
     ctx.save();
 
@@ -123,7 +120,7 @@ const rsiTv: IndicatorTemplate = {
           const d = resultData[i];
           const v = d?.rsi;
           if (v === null || v === undefined || !compare(v)) break;
-          pts.push({ x: getX(i), y: yAxis.convertToPixel(v) });
+          pts.push({ x: xAxis.convertToPixel(i), y: yAxis.convertToPixel(v) });
           i++;
         }
         if (pts.length === 0) continue;

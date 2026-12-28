@@ -9,6 +9,7 @@ function playBeep() {
   gain.connect(ctx.destination);
   osc.frequency.value = 880;
   gain.gain.value = 0.3;
+  osc.onended = () => void ctx.close();
   osc.start();
   gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
   osc.stop(ctx.currentTime + 0.3);

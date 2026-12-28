@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
+import { SCRIPT_INDICATOR_PREFIX } from "../provider/layouts";
 import type { Chart, KLineData } from "klinecharts";
 import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 import TA from "../utils/TA";
@@ -33,7 +34,10 @@ const SERIES_COLORS = [
   "#FFD600",
 ];
 
-/** Keys shadowed inside the sandbox so user code cannot access them. */
+/**
+ * Globals shadowed to catch accidental use. NOT a security boundary: a script
+ * can still reach them in other ways, so only trusted code may be run.
+ */
 const SHADOW_KEYS = [
   "fetch",
   "XMLHttpRequest",
@@ -208,7 +212,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
       // React roots share the klinecharts registry with independent useId
       // counters, so the salt is unique only within one root.
       // `scriptCounter` is still used for display names below.
-      const indicatorName = `_custom_script_active_${instanceSalt}`;
+      const indicatorName = `${SCRIPT_INDICATOR_PREFIX}${instanceSalt}`;
 
       const figures = seriesKeys.map((key, i) => ({
         key,
@@ -318,23 +322,27 @@ export function useScriptEditor(): UseScriptEditorReturn {
     setStatus("Script exported.");
   }, [code, scriptName]);
 
+  const latestImportRef = useRef<FileReader | null>(null);
   const importScript = useCallback(
     (file: File) => {
       const reader = new FileReader();
+      latestImportRef.current = reader;
       reader.onload = (e) => {
+        // A later import owns the editor, even if this file was slower to read.
+        if (latestImportRef.current !== reader) return;
         const content = e.target?.result as string;
         if (content) {
           setCode(content);
-          if (!scriptName) {
-            setScriptName(file.name.replace(/\.(js|ts|txt)$/i, ""));
-          }
+          setScriptName(
+            (current) => current || file.name.replace(/\.(js|ts|txt)$/i, ""),
+          );
           setError("");
           setStatus(`Loaded ${file.name}`);
         }
       };
       reader.readAsText(file);
     },
-    [scriptName],
+    [],
   );
 
   return {

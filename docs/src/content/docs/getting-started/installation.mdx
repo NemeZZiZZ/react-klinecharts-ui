@@ -30,14 +30,54 @@ alongside its peer dependencies `react`, `react-dom` and `klinecharts`.
 
 | Package             | Required | Version              |
 | ------------------- | -------- | -------------------- |
-| `react`             | yes      | `>= 17.0.0`          |
-| `react-dom`         | yes      | `>= 17.0.0`          |
-| `klinecharts`       | yes      | `>= 10.0.0`          |
+| `react`             | yes      | `>= 18.0.0`          |
+| `react-dom`         | yes      | `>= 18.0.0`          |
+| `klinecharts`       | yes      | `>= 10.0.3`          |
 | `react-klinecharts` | optional | `>= 1.0.0`           |
 
 `react-klinecharts` is only needed if you render the chart with its `<KLineChart>`
 component or the `ChartCanvas` wrapper from `react-klinecharts-ui/chart`. If you
 initialise the chart yourself with `klinecharts.init()`, you can skip it.
+
+## Next.js and server rendering
+
+The package is **client-only**: `klinecharts` reads `window` as soon as it is
+imported, so importing this library on a server throws
+`ReferenceError: window is not defined`. There is no server entry point.
+
+In Next.js load the component that uses the library with `ssr: false`. That
+option works only inside a Client Component, and a `"use client"` directive
+alone is not enough, because client components are still rendered on the server:
+
+```tsx
+// app/chart/ChartLoader.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+const TradingChart = dynamic(() => import("./TradingChart"), { ssr: false });
+
+export default function ChartLoader() {
+  return <TradingChart />;
+}
+```
+
+```tsx
+// app/chart/TradingChart.tsx: the only file that imports the library
+import { KlinechartsUIProvider } from "react-klinecharts-ui";
+import { ChartCanvas } from "react-klinecharts-ui/chart";
+import { datafeed } from "./datafeed";
+
+export default function TradingChart() {
+  return (
+    <KlinechartsUIProvider datafeed={datafeed} defaultSymbol={{ ticker: "BTCUSDT" }}>
+      <ChartCanvas style={{ height: 500 }} />
+    </KlinechartsUIProvider>
+  );
+}
+```
+
+Render `<ChartLoader />` from any page.
 
 ## Entry points
 

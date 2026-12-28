@@ -28,7 +28,11 @@ type SubscribeMock = Mock<
   ) => void
 >;
 type UnsubscribeMock = Mock<
-  (symbol: SymbolInfo, period: TerminalPeriod) => void
+  (
+    symbol: SymbolInfo,
+    period: TerminalPeriod,
+    callback?: (bar: KLineData) => void,
+  ) => void
 >;
 
 function spyFeed(): Datafeed & {
@@ -139,6 +143,11 @@ describe("useWatchlist — provider-owned subscriptions", () => {
     act(() => h.a().addSymbol("AAPL"));
     act(() => h.b().removeSymbol("AAPL"));
     expect(feed.unsubscribe).toHaveBeenCalledTimes(1);
+    // The callback tells a feed WHICH consumer left: the chart may be on the
+    // same ticker and period.
+    expect(feed.unsubscribe.mock.calls[0][2]).toBe(
+      feed.subscribe.mock.calls[0][2],
+    );
     expect(h.a().items).toEqual([]);
     expect(h.b().items).toEqual([]);
   });
@@ -154,7 +163,11 @@ describe("useWatchlist — provider-owned subscriptions", () => {
         period: { span: 5, type: "minute", label: "5m" },
       }),
     );
-    expect(feed.unsubscribe).toHaveBeenCalledWith({ ticker: "AAPL" }, oldPeriod);
+    expect(feed.unsubscribe).toHaveBeenCalledWith(
+      { ticker: "AAPL" },
+      oldPeriod,
+      feed.subscribe.mock.calls[0][2],
+    );
     expect(feed.subscribe).toHaveBeenCalledTimes(2);
     expect(feed.subscribe.mock.calls[1][1]).toMatchObject({
       span: 5,
@@ -206,5 +219,25 @@ describe("useWatchlist — provider-owned subscriptions", () => {
     expect(feedA.unsubscribe).toHaveBeenCalledTimes(2);
     expect(feedB.subscribe).toHaveBeenCalledTimes(2);
     expect(h.a().items.map((i) => i.ticker).sort()).toEqual(["AAPL", "MSFT"]);
+  });
+});
+
+describe("useWatchlist — late ticks of a dropped subscription", () => {
+  const priced = (close: number): KLineData => ({ ...BAR, close });
+
+  it("ignores a tick from the subscription a re-added ticker replaced", () => {
+    const feed = spyFeed();
+    const h = setup(feed);
+    act(() => h.a().addSymbol("ETH"));
+    const oldTick = feed.subscribe.mock.calls.at(-1)![2];
+    act(() => h.a().removeSymbol("ETH"));
+    act(() => h.a().addSymbol("ETH"));
+    const newTick = feed.subscribe.mock.calls.at(-1)![2];
+
+    act(() => newTick(priced(200)));
+    act(() => oldTick(priced(1)));
+
+    const row = h.a().items.find((i) => i.ticker === "ETH");
+    expect(row?.lastPrice).toBe(200);
   });
 });

@@ -55,3 +55,46 @@ describe("useSymbolSearch — datafeed swaps", () => {
     expect(result.current.isSearching).toBe(false);
   });
 });
+
+describe("useSymbolSearch — swap during an in-flight search", () => {
+  it("drops the old feed's response and repeats the query on the new feed", async () => {
+    vi.useFakeTimers();
+    let resolveOld!: (r: { ticker: string }[]) => void;
+    const feed1 = searchFeed("FROM_FEED_1");
+    feed1.searchSymbols = vi.fn(
+      () => new Promise((r) => (resolveOld = r)),
+    ) as never;
+    const feed2 = searchFeed("FROM_FEED_2");
+    const feedBox: { setFeed: ((f: Datafeed) => void) | null } = {
+      setFeed: null,
+    };
+    function Wrapper({ children }: { children: React.ReactNode }) {
+      const [feed, setFeedState] = useState<Datafeed>(feed1);
+      useEffect(() => {
+        feedBox.setFeed = setFeedState;
+      }, []);
+      return (
+        <KlinechartsUIProvider datafeed={feed}>{children}</KlinechartsUIProvider>
+      );
+    }
+    const { result } = renderHook(() => useSymbolSearch(50), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.setQuery("btc"));
+    await act(async () => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(feed1.searchSymbols).toHaveBeenCalledTimes(1);
+
+    act(() => feedBox.setFeed!(feed2));
+    await act(async () => {
+      vi.advanceTimersByTime(60);
+    });
+    await act(async () => {
+      resolveOld([{ ticker: "FROM_FEED_1" }]);
+    });
+
+    expect(result.current.results).toEqual([{ ticker: "FROM_FEED_2" }]);
+    expect(result.current.isSearching).toBe(false);
+  });
+});
