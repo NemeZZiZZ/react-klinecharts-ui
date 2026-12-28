@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { useEffect, type Dispatch, type MutableRefObject } from "react";
 import type { KLineData } from "klinecharts";
@@ -15,6 +15,35 @@ import {
   type MockChart,
 } from "../../test/mockChart";
 import { fakeDatafeed } from "../../test/renderHook";
+
+/** Frames requested so far; they run only when a test paints. */
+let frames = new Map<number, FrameRequestCallback>();
+let nextFrameId = 1;
+
+beforeEach(() => {
+  frames = new Map();
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.set(nextFrameId, cb);
+    return nextFrameId++;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames.delete(id);
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function paint() {
+  const due = [...frames.values()];
+  frames.clear();
+  act(() => due.forEach((cb) => cb(0)));
+}
+
+function actAndPaint(fn: () => void) {
+  act(fn);
+  paint();
+}
 
 const cell = (id: string): ChartCell => ({
   id,
@@ -82,7 +111,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     target.convertToPixel.mockReturnValue({ x: 321 });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", {
         x: 100,
         y: 40,
@@ -113,7 +142,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     target.convertToPixel.mockReturnValue({ x: 12 });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", {
         x: 100,
         y: 40,
@@ -133,7 +162,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     source.convertFromPixel.mockReturnValue([{}]);
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", { x: 100, y: 40 });
     });
 
@@ -146,7 +175,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     const target = createMockChart(bars(50));
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", { paneId: "candle_pane" });
     });
 
@@ -163,7 +192,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     );
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", { x: 100, paneId: "pane_1" });
     });
 
@@ -181,7 +210,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     render(
       <Scene source={source} target={target} sync={{ crosshair: false }} />,
     );
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onCrosshairChange", { x: 100, y: 40 });
     });
 
@@ -197,7 +226,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     source.getDom.mockReturnValue(dom);
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       dom.dispatchEvent(new Event("mouseleave"));
     });
 
@@ -217,7 +246,7 @@ describe("useChartSync — crosshair mirrors TIME, not pixels", () => {
     render(
       <Scene source={source} target={target} sync={{ crosshair: false }} />,
     );
-    act(() => {
+    actAndPaint(() => {
       dom.dispatchEvent(new Event("mouseleave"));
     });
 
@@ -237,7 +266,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -259,7 +288,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -278,7 +307,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -290,7 +319,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     const target = createMockChart(bars(10));
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -309,7 +338,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -327,7 +356,7 @@ describe("useChartSync — scroll mirrors the right edge by timestamp", () => {
     });
 
     render(<Scene source={source} target={target} sync={{ scroll: false }} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onScroll", { distance: 12 });
     });
 
@@ -341,7 +370,7 @@ describe("useChartSync — zoom", () => {  it("mirrors the source bar space to s
     source.getBarSpace.mockReturnValue({ bar: 12, halfBar: 6, gapBar: 2 });
 
     render(<Scene source={source} target={target} />);
-    act(() => {
+    actAndPaint(() => {
       emitAction(source, "onZoom");
     });
 
@@ -395,7 +424,7 @@ describe("useChartSync — workspace mirror skips unchanged values", () => {
   it("mount dispatches nothing when the cell already holds the same symbol/period", () => {
     seen.length = 0;
     render(<MirrorScene />);
-    act(() => {});
+    actAndPaint(() => {});
     expect(seen.length).toBeGreaterThan(0);
     // The workspace reducer always builds a new cells array, so any mount
     // dispatch would show up as a second identity here (and re-render every
@@ -406,7 +435,7 @@ describe("useChartSync — workspace mirror skips unchanged values", () => {
   it("a real symbol change still propagates to the workspace cell", () => {
     seen.length = 0;
     render(<MirrorScene />);
-    act(() => {
+    actAndPaint(() => {
       dispatchRef.current!({
         type: "SET_SYMBOL",
         symbol: { ticker: "ETHUSDT" },
@@ -434,7 +463,7 @@ describe("useChartSync — workspace mirror skips unchanged values", () => {
         </KlinechartsUIProvider>
       </WorkspaceProvider>,
     );
-    act(() => {});
+    actAndPaint(() => {});
     for (const cells of seen) expect(cells).toBe(seen[0]);
   });
 
@@ -455,7 +484,7 @@ describe("useChartSync — workspace mirror skips unchanged values", () => {
         </KlinechartsUIProvider>
       </WorkspaceProvider>,
     );
-    act(() => {});
+    actAndPaint(() => {});
     const latest = seen[seen.length - 1];
     // Without the gate the provider's "ZZZ" would overwrite the cell's "a".
     expect(latest.find((c) => c.id === "a")?.symbol?.ticker).toBe("a");
@@ -479,9 +508,78 @@ describe("useChartSync — workspace mirror skips unchanged values", () => {
         </KlinechartsUIProvider>
       </WorkspaceProvider>,
     );
-    act(() => {});
+    actAndPaint(() => {});
     const latest = seen[seen.length - 1];
     // Without the gate the provider's 5m would overwrite the cell's 1m.
     expect(latest.find((c) => c.id === "a")?.period?.span).toBe(1);
+  });
+});
+
+describe("useChartSync — one update per frame", () => {
+  const crosshairScene = () => {
+    const source = createMockChart(bars(50));
+    const target = createMockChart(bars(50));
+    source.convertFromPixel.mockImplementation(([{ x }]: [{ x: number }]) => [
+      { timestamp: x },
+    ]);
+    target.convertToPixel.mockImplementation((p: { timestamp: number }) => ({
+      x: p.timestamp,
+    }));
+    const dom = document.createElement("div");
+    source.getDom.mockReturnValue(dom);
+    const view = render(<Scene source={source} target={target} />);
+    return { source, target, dom, view };
+  };
+
+  it("moves the sibling crosshair once, to the latest position", () => {
+    const { source, target } = crosshairScene();
+
+    act(() => {
+      for (const x of [10, 20, 30]) emitAction(source, "onCrosshairChange", { x });
+    });
+    paint();
+
+    expect(target.executeAction.mock.calls).toEqual([
+      ["onCrosshairChange", { x: 30, paneId: "candle_pane" }],
+    ]);
+  });
+
+  it("scrolls the sibling once", () => {
+    const { source, target } = crosshairScene();
+
+    act(() => {
+      for (let i = 0; i < 3; i++) emitAction(source, "onScroll", { distance: i });
+    });
+    paint();
+
+    expect(target.scrollToTimestamp).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not bring the crosshair back after the cursor has left", () => {
+    const { source, target, dom } = crosshairScene();
+
+    act(() => {
+      emitAction(source, "onCrosshairChange", { x: 10 });
+      dom.dispatchEvent(new Event("mouseleave"));
+    });
+    paint();
+
+    expect(target.executeAction.mock.calls.at(-1)).toEqual([
+      "onCrosshairChange",
+      undefined,
+    ]);
+  });
+
+  it("drops the pending update on unmount", () => {
+    const { source, target, view } = crosshairScene();
+
+    act(() => {
+      emitAction(source, "onScroll", { distance: 1 });
+    });
+    target.scrollToTimestamp.mockClear();
+    view.unmount();
+    paint();
+
+    expect(target.scrollToTimestamp).not.toHaveBeenCalled();
   });
 });
