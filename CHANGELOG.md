@@ -4,7 +4,7 @@ All notable changes to **react-klinecharts-ui** are documented in this file.
 
 ---
 
-## 3.0.0 — Unreleased
+## 3.0.0 — 2026-12-28
 
 Major release: the result of a full audit of the code base. Most of it is bug
 fixes; the version is major because alerts are now bound to a symbol, layout
