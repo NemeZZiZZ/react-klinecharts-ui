@@ -32,10 +32,10 @@ const {
 | Property | Type | Description |
 | -------- | ---- | ----------- |
 | `layouts` | `LayoutEntry[]` | List of saved layout entries |
-| `saveLayout` | `(name: string) => string \| null` | Save current state; returns layout ID |
-| `loadLayout` | `(id: string) => boolean` | Load and apply a layout by ID |
+| `saveLayout` | `(name: string) => string \| null` | Save current state; returns the layout ID, or `null` when nothing was stored |
+| `loadLayout` | `(id: string) => boolean` | Restore a layout: symbol, period, indicators and drawings. Returns `false`, leaving the chart untouched, when the entry is missing or damaged |
 | `deleteLayout` | `(id: string) => void` | Delete a layout |
-| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout |
+| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout; returns `false` when the write failed |
 | `refreshLayouts` | `() => void` | Refresh the list from the persistence backend |
 | `autoSaveEnabled` | `boolean` | Whether auto-save is enabled |
 | `setAutoSaveEnabled` | `(enabled: boolean) => void` | Toggle auto-save |
@@ -50,14 +50,21 @@ interface LayoutEntry {
   period: string;
   timestamp: number;
   lastModified: number;
+  autoSave?: boolean; // the slot owned by auto-save
   state: ChartLayoutState;
 }
 
 interface ChartLayoutState {
   version: string;
-  meta: { symbol: string; period: string; timestamp: number; lastModified: number };
+  meta: {
+    symbol: string;
+    symbolInfo?: PartialSymbolInfo;
+    period: string;
+    timestamp: number;
+    lastModified: number;
+  };
   indicators: Array<{ paneId: string; name: string; calcParams: any[]; visible: boolean }>;
-  drawings: Array<{ name: string; points: any[]; styles?: any; extendData?: any }>;
+  drawings: Array<{ name: string; points: any[]; styles?: any; extendData?: any; paneId?: string }>;
 }
 ```
 

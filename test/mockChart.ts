@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type { KLineData } from "klinecharts";
 
 /**
@@ -8,44 +8,47 @@ import type { KLineData } from "klinecharts";
  *
  * Only the methods the hooks actually call are implemented; extend as needed.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type MockFn = Mock<(...args: any[]) => any>;
+
 export interface MockChart {
-  getDataList: ReturnType<typeof vi.fn>;
-  getSymbol: ReturnType<typeof vi.fn>;
-  getDom: ReturnType<typeof vi.fn>;
-  resetData: ReturnType<typeof vi.fn>;
-  createOverlay: ReturnType<typeof vi.fn>;
-  removeOverlay: ReturnType<typeof vi.fn>;
-  getOverlays: ReturnType<typeof vi.fn>;
-  overrideOverlay: ReturnType<typeof vi.fn>;
-  createIndicator: ReturnType<typeof vi.fn>;
-  removeIndicator: ReturnType<typeof vi.fn>;
-  getIndicators: ReturnType<typeof vi.fn>;
-  overrideIndicator: ReturnType<typeof vi.fn>;
-  getSize: ReturnType<typeof vi.fn>;
-  setPaneOptions: ReturnType<typeof vi.fn>;
-  subscribeAction: ReturnType<typeof vi.fn>;
-  unsubscribeAction: ReturnType<typeof vi.fn>;
-  setStyles: ReturnType<typeof vi.fn>;
-  setTimezone: ReturnType<typeof vi.fn>;
-  getTimezone: ReturnType<typeof vi.fn>;
-  setLocale: ReturnType<typeof vi.fn>;
-  getLocale: ReturnType<typeof vi.fn>;
-  resize: ReturnType<typeof vi.fn>;
-  getVisibleRange: ReturnType<typeof vi.fn>;
-  getBarSpace: ReturnType<typeof vi.fn>;
-  overrideXAxis: ReturnType<typeof vi.fn>;
-  overrideYAxis: ReturnType<typeof vi.fn>;
-  createYAxis: ReturnType<typeof vi.fn>;
-  removeYAxis: ReturnType<typeof vi.fn>;
-  getYAxes: ReturnType<typeof vi.fn>;
-  scrollToTimestamp: ReturnType<typeof vi.fn>;
-  scrollToRealTime: ReturnType<typeof vi.fn>;
-  setSymbol: ReturnType<typeof vi.fn>;
-  executeAction: ReturnType<typeof vi.fn>;
-  setBarSpace: ReturnType<typeof vi.fn>;
-  convertFromPixel: ReturnType<typeof vi.fn>;
-  convertToPixel: ReturnType<typeof vi.fn>;
-  getConvertPictureUrl: ReturnType<typeof vi.fn>;
+  getDataList: MockFn;
+  getSymbol: MockFn;
+  getDom: MockFn;
+  resetData: MockFn;
+  createOverlay: MockFn;
+  removeOverlay: MockFn;
+  getOverlays: MockFn;
+  overrideOverlay: MockFn;
+  createIndicator: MockFn;
+  removeIndicator: MockFn;
+  getIndicators: MockFn;
+  overrideIndicator: MockFn;
+  getSize: MockFn;
+  setPaneOptions: MockFn;
+  subscribeAction: MockFn;
+  unsubscribeAction: MockFn;
+  setStyles: MockFn;
+  setTimezone: MockFn;
+  getTimezone: MockFn;
+  setLocale: MockFn;
+  getLocale: MockFn;
+  resize: MockFn;
+  getVisibleRange: MockFn;
+  getBarSpace: MockFn;
+  overrideXAxis: MockFn;
+  overrideYAxis: MockFn;
+  createYAxis: MockFn;
+  removeYAxis: MockFn;
+  getYAxes: MockFn;
+  scrollToTimestamp: MockFn;
+  scrollToRealTime: MockFn;
+  setSymbol: MockFn;
+  executeAction: MockFn;
+  setBarSpace: MockFn;
+  convertFromPixel: MockFn;
+  convertToPixel: MockFn;
+  getConvertPictureUrl: MockFn;
   __data: KLineData[];
   /** Replace the mock's underlying data list (e.g. to simulate a reload). */
   __setData: (next: KLineData[]) => void;

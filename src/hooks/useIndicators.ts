@@ -350,8 +350,9 @@ export function useIndicators(): UseIndicatorsReturn {
     (name: string, paneId: string, params: number[]) => {
       const id = paneId === "candle_pane" ? `main_${name}` : `sub_${name}`;
       state.chart?.overrideIndicator({ id, name, calcParams: params });
+      dispatch({ type: "SET_INDICATOR_PARAMS", id, params });
     },
-    [state.chart],
+    [state.chart, dispatch],
   );
 
   const getIndicatorParams = useCallback((name: string) => {
@@ -420,8 +421,16 @@ export function useIndicators(): UseIndicatorsReturn {
           ? state.mainIndicators
           : [...state.mainIndicators, name],
       });
+      if (created !== null) {
+        dispatch({
+          type: "SET_INDICATOR_PARAMS",
+          id: toId,
+          params: state.indicatorParams[fromId],
+        });
+      }
     },
     [
+      state.indicatorParams,
       state.chart,
       state.mainIndicators,
       state.subIndicators,
@@ -478,8 +487,16 @@ export function useIndicators(): UseIndicatorsReturn {
         type: "SET_SUB_INDICATORS",
         indicators: { ...state.subIndicators, [name]: paneId },
       });
+      if (created !== null) {
+        dispatch({
+          type: "SET_INDICATOR_PARAMS",
+          id: toId,
+          params: state.indicatorParams[fromId],
+        });
+      }
     },
     [
+      state.indicatorParams,
       state.chart,
       state.mainIndicators,
       state.subIndicators,

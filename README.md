@@ -1147,10 +1147,10 @@ const {
 | Property | Type | Description |
 |----------|------|-------------|
 | `layouts` | `LayoutEntry[]` | List of saved layout entries |
-| `saveLayout` | `(name: string) => string \| null` | Save current chart state; returns layout ID |
-| `loadLayout` | `(id: string) => boolean` | Load and apply a layout by ID |
+| `saveLayout` | `(name: string) => string \| null` | Save current chart state; returns the layout ID, or `null` when nothing was stored |
+| `loadLayout` | `(id: string) => boolean` | Restore a layout: symbol, period, indicators and drawings. Returns `false`, leaving the chart untouched, when the entry is missing or damaged |
 | `deleteLayout` | `(id: string) => void` | Delete a layout |
-| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout |
+| `renameLayout` | `(id: string, name: string) => boolean` | Rename a layout; returns `false` when the write failed |
 | `refreshLayouts` | `() => void` | Refresh the list from the persistence backend |
 | `autoSaveEnabled` | `boolean` | Whether auto-save is enabled |
 | `setAutoSaveEnabled` | `(enabled: boolean) => void` | Toggle auto-save |

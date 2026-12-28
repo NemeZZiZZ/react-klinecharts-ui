@@ -125,26 +125,31 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
     // while the provider (and every UI checkbox) still claims it is hidden.
     const indicatorAxesRef = useRef(state.indicatorAxes);
     const indicatorVisibilityRef = useRef(state.indicatorVisibility);
+    const indicatorParamsRef = useRef(state.indicatorParams);
     useEffect(() => {
       mainIndicatorsRef.current = state.mainIndicators;
       subIndicatorsRef.current = state.subIndicators;
       indicatorAxesRef.current = state.indicatorAxes;
       indicatorVisibilityRef.current = state.indicatorVisibility;
+      indicatorParamsRef.current = state.indicatorParams;
     }, [
       state.mainIndicators,
       state.subIndicators,
       state.indicatorAxes,
       state.indicatorVisibility,
+      state.indicatorParams,
     ]);
 
     // Persisted per-indicator settings to re-apply on the fresh chart, keyed by
     // the same `main_<name>` / `sub_<name>` ids every hook uses.
-    const axisOverride = useCallback(
+    const savedOverride = useCallback(
       (id: string) => {
         const yAxisId = indicatorAxesRef.current[id];
         const visible = indicatorVisibilityRef.current[id];
+        const calcParams = indicatorParamsRef.current[id];
         return {
           ...(yAxisId ? { yAxisId } : {}),
+          ...(calcParams ? { calcParams } : {}),
           // Forward an explicit `true` too: a layout load records
           // `visible: true` for previously-hidden indicators, and dropping it
           // here would resurrect a still-hidden-on-old-chart indicator as
@@ -172,7 +177,7 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
               name,
               id,
               paneId: "candle_pane",
-              ...axisOverride(id),
+              ...savedOverride(id),
             },
             true,
           );
@@ -181,7 +186,7 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
         const subUpdates: Record<string, string> = {};
         Object.keys(subIndicatorsRef.current).forEach((name) => {
           const id = `sub_${name}`;
-          chart.createIndicator({ name, id, ...axisOverride(id) });
+          chart.createIndicator({ name, id, ...savedOverride(id) });
           const ind = chart.getIndicators({ id })[0];
           if (ind?.paneId) subUpdates[name] = ind.paneId;
         });
@@ -219,7 +224,7 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
           }, 1500);
         }
       },
-      [dispatch, clearHeightWarnTimer, axisOverride],
+      [dispatch, clearHeightWarnTimer, savedOverride],
     );
 
     // Clear the registered chart on unmount: react-klinecharts disposes the

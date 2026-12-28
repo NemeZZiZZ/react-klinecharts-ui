@@ -34,11 +34,13 @@ import {
   type DrawingOverlayInfo,
 } from "./drawingOverlays";
 import {
+  claimAutoSaveSlot,
   createLayoutBackend,
+  createLayoutEntry,
+  holdAutoSaveSlot,
+  releaseAutoSaveSlot,
   readLayoutEntry,
   writeLayoutEntry,
-  readLayoutIds,
-  writeLayoutIndex,
   serializeChartLayout,
   layoutContentSignature,
   generateLayoutId,
@@ -50,6 +52,23 @@ import {
   blankWatchlistItem,
   type WatchlistItem,
 } from "./watchlist";
+
+/** Drop the params of indicators that are no longer active. */
+function pruneIndicatorParams(state: KlinechartsUIState): KlinechartsUIState {
+  const ids = Object.keys(state.indicatorParams);
+  const kept = ids.filter((id) =>
+    id.startsWith("main_")
+      ? state.mainIndicators.includes(id.slice("main_".length))
+      : id.slice("sub_".length) in state.subIndicators,
+  );
+  if (kept.length === ids.length) return state;
+  return {
+    ...state,
+    indicatorParams: Object.fromEntries(
+      kept.map((id) => [id, state.indicatorParams[id]]),
+    ),
+  };
+}
 
 export function reducer(
   state: KlinechartsUIState,
@@ -95,13 +114,25 @@ export function reducer(
       if (state.isLoading === action.isLoading) return state;
       return { ...state, isLoading: action.isLoading };
     case "SET_MAIN_INDICATORS":
-      return { ...state, mainIndicators: action.indicators };
+      return pruneIndicatorParams({
+        ...state,
+        mainIndicators: action.indicators,
+      });
     case "SET_SUB_INDICATORS":
-      return { ...state, subIndicators: action.indicators };
+      return pruneIndicatorParams({
+        ...state,
+        subIndicators: action.indicators,
+      });
     case "SET_INDICATOR_AXES":
       return { ...state, indicatorAxes: action.axes };
     case "SET_INDICATOR_VISIBILITY":
       return { ...state, indicatorVisibility: action.visibility };
+    case "SET_INDICATOR_PARAMS": {
+      const indicatorParams = { ...state.indicatorParams };
+      if (action.params) indicatorParams[action.id] = action.params;
+      else delete indicatorParams[action.id];
+      return { ...state, indicatorParams };
+    }
     case "SET_COLLAPSED_PANES":
       return { ...state, collapsedPanes: action.panes };
     case "SET_ALERTS":
@@ -231,6 +262,7 @@ export function KlinechartsUIProvider({
         sub?: Record<string, string>;
         axes?: Record<string, string>;
         visibility?: Record<string, boolean>;
+        params?: Record<string, number[]>;
       }>("indicators", {});
       const isStringRecord = (
         v: unknown,
@@ -258,6 +290,16 @@ export function KlinechartsUIProvider({
           (x) => typeof x === "boolean",
         )
           ? storedIndicators.visibility
+          : {};
+      const storedParams = storedIndicators.params;
+      const hydratedParams =
+        storedParams !== null &&
+        typeof storedParams === "object" &&
+        !Array.isArray(storedParams) &&
+        Object.values(storedParams).every(
+          (x) => Array.isArray(x) && x.every((n) => Number.isFinite(n)),
+        )
+          ? storedParams
           : {};
 
       // Same nested-shape guard for alerts: a corrupt element ("garbage")
@@ -303,6 +345,7 @@ export function KlinechartsUIProvider({
             : { VOL: "" }),
         indicatorAxes: hydratedAxes,
         indicatorVisibility: hydratedVisibility,
+        indicatorParams: hydratedParams,
         collapsedPanes: {},
         alerts: hydratedAlerts,
         measure: { isActive: false, fromPoint: null, result: null },
@@ -885,12 +928,14 @@ export function KlinechartsUIProvider({
       sub: state.subIndicators,
       axes: state.indicatorAxes,
       visibility: state.indicatorVisibility,
+      params: state.indicatorParams,
     });
   }, [
     state.mainIndicators,
     state.subIndicators,
     state.indicatorAxes,
     state.indicatorVisibility,
+    state.indicatorParams,
     writeNs,
   ]);
 
@@ -920,7 +965,7 @@ export function KlinechartsUIProvider({
       const current = stateRef.current;
       return serializeChartLayout({
         chart: current.chart,
-        symbol: current.symbol?.ticker ?? "",
+        symbol: current.symbol,
         period: current.period?.label ?? "",
         indicatorAxes: current.indicatorAxes,
       });
@@ -951,47 +996,35 @@ export function KlinechartsUIProvider({
       const chartState = serialize();
       if (!chartState) return;
       const signature = layoutContentSignature(chartState);
-      if (signature === autoSaveSignatureRef.current) return;
-      autoSaveSignatureRef.current = signature;
-
-      if (autoSaveIdRef.current) {
-        // Update the existing auto-save slot.
-        const entry = readLayoutEntry(layoutBackend, autoSaveIdRef.current);
-        if (entry) {
-          const updated: LayoutEntry = {
-            ...entry,
-            lastModified: Date.now(),
-            state: chartState,
-          };
-          writeLayoutEntry(layoutBackend, autoSaveIdRef.current, updated);
-          upsertEntry(updated);
-          return;
-        }
-        // The "Auto-save" entry was deleted externally (layout manager) while
-        // this sweep still points at its id. The signature above is already
-        // consumed, so without clearing the ref every later sweep would
-        // silently skip the write — auto-save would never persist again.
-        // Drop the stale id and fall through to the create path.
-        autoSaveIdRef.current = null;
+      if (signature === null || signature === autoSaveSignatureRef.current) {
+        return;
       }
 
-      // First sweep that saw a change: create the auto-save slot.
-      const id = generateLayoutId();
       const now = Date.now();
+      autoSaveIdRef.current ??= claimAutoSaveSlot(layoutBackend);
+      const slotId = autoSaveIdRef.current;
+      const existing = slotId ? readLayoutEntry(layoutBackend, slotId) : null;
       const entry: LayoutEntry = {
-        id,
-        name: "Auto-save",
+        // A slot deleted externally (layout manager) is replaced by a new one.
+        id: existing?.id ?? generateLayoutId(),
+        name: existing?.name ?? "Auto-save",
+        timestamp: existing?.timestamp ?? now,
         symbol: chartState.meta.symbol,
         period: chartState.meta.period,
-        timestamp: now,
         lastModified: now,
+        autoSave: true,
         state: chartState,
       };
-      writeLayoutEntry(layoutBackend, id, entry);
-      const ids = readLayoutIds(layoutBackend);
-      ids.push(id);
-      writeLayoutIndex(layoutBackend, ids);
-      autoSaveIdRef.current = id;
+      const saved = existing
+        ? writeLayoutEntry(layoutBackend, entry.id, entry)
+        : createLayoutEntry(layoutBackend, entry);
+      // The signature is consumed only by a successful write, so a failed one
+      // is retried on the next sweep.
+      if (!saved) return;
+      autoSaveSignatureRef.current = signature;
+      if (slotId && slotId !== entry.id) releaseAutoSaveSlot(slotId);
+      holdAutoSaveSlot(entry.id);
+      autoSaveIdRef.current = entry.id;
       upsertEntry(entry);
     }, 5000);
 
@@ -1005,6 +1038,15 @@ export function KlinechartsUIProvider({
     // stateRef) — including them would restart the 5s window on every symbol
     // switch and delay the first auto-save after it.
   ]);
+
+  // Give the slot back on unmount so the next mount can pick it up again.
+  useEffect(
+    () => () => {
+      if (autoSaveIdRef.current) releaseAutoSaveSlot(autoSaveIdRef.current);
+      autoSaveIdRef.current = null;
+    },
+    [],
+  );
 
   // Provider owns the undo/redo hotkeys: one window listener for the whole
   // chart, driving the owning useUndoRedo instance (registry[0]). Previously

@@ -15,6 +15,9 @@ import {
   INDEX_KEY,
   STATE_VERSION,
   createLayoutBackend,
+  createLayoutEntry,
+  isHelperIndicator,
+  isRestorableLayoutState,
   readLayoutEntry,
   readAllLayoutEntries,
   writeLayoutEntry,
@@ -66,7 +69,7 @@ export interface UseLayoutManagerReturn {
  */
 export function useLayoutManager(): UseLayoutManagerReturn {
   const { state, dispatch } = useKlinechartsUI();
-  const { storage, layoutStore, layoutAutoSaveStore } =
+  const { storage, layoutStore, layoutAutoSaveStore, undoRedoStoreRef } =
     useKlinechartsUIDispatch();
 
   // --- Storage backend ------------------------------------------------------
@@ -147,9 +150,9 @@ export function useLayoutManager(): UseLayoutManagerReturn {
   // localStorage — including apps that had a storage adapter configured (the
   // adapter then only owned alerts/indicators/settings). Without this merge,
   // upgrading with `storage` configured would silently orphan every saved
-  // layout. Runs once per backend; copies entries into the adapter, then
-  // removes the legacy keys. Legacy reads are guarded; a corrupted legacy
-  // index aborts the migration without touching the keys.
+  // layout. Legacy data is removed only for entries whose adapter copy was
+  // verified; whatever could not be copied stays and is retried on the next
+  // mount. A corrupted legacy index aborts without touching the keys.
   const migratedRef = useRef(false);
   useEffect(() => {
     if (!backend?.isAdapter || migratedRef.current) return;
@@ -160,33 +163,52 @@ export function useLayoutManager(): UseLayoutManagerReturn {
       if (!legacyIndexRaw) return;
       const legacyIds: unknown = JSON.parse(legacyIndexRaw);
       if (!Array.isArray(legacyIds) || legacyIds.length === 0) return;
-      const merged = [...readIds()];
-      for (const id of legacyIds) {
-        if (typeof id !== "string" || merged.includes(id)) continue;
+      // Phase 1: copy. An id is "done" once the adapter holds a readable
+      // entry for it, or when there is no legacy data left to lose.
+      const ids = legacyIds.filter((id): id is string => typeof id === "string");
+      const known = readIds();
+      const copied: string[] = [];
+      const done = new Set<string>();
+      for (const id of ids) {
         try {
+          if (known.includes(id) && readEntry(id)) {
+            done.add(id);
+            continue;
+          }
           const raw = localStorage.getItem(STORAGE_KEY_PREFIX + id);
-          if (raw) {
-            backend.setItem(backend.entryPrefix + id, raw);
-            merged.push(id);
+          if (raw === null) {
+            done.add(id);
+          } else if (backend.setItem(backend.entryPrefix + id, raw)) {
+            copied.push(id);
+            done.add(id);
           }
         } catch {
-          // skip a single unreadable entry, keep migrating the rest
+          // Unreadable entry: keep its legacy copy, migrate the rest.
         }
       }
-      backend.setItem(backend.indexKey, JSON.stringify(merged));
-      // Remove legacy keys only after the adapter copies are written.
-      try {
+      if (
+        copied.length > 0 &&
+        !writeLayoutIndex(backend, [...known, ...copied])
+      ) {
+        // Copies missing from the index are invisible, so undo them. The
+        // legacy data stays and the next mount tries again.
+        for (const id of copied) {
+          if (!known.includes(id)) deleteLayoutEntry(backend, id);
+        }
+        return;
+      }
+
+      // Phase 2: drop only the legacy data that is safely in the adapter. The
+      // index goes first: entries without an index are garbage, an index
+      // without its entries would lose track of what is left.
+      const left = ids.filter((id) => !done.has(id));
+      if (left.length > 0) {
+        localStorage.setItem(INDEX_KEY, JSON.stringify(left));
+      } else {
         localStorage.removeItem(INDEX_KEY);
-      } catch {
-        // non-fatal
       }
-      for (const id of legacyIds) {
-        if (typeof id !== "string") continue;
-        try {
-          localStorage.removeItem(STORAGE_KEY_PREFIX + id);
-        } catch {
-          // non-fatal
-        }
+      for (const id of done) {
+        localStorage.removeItem(STORAGE_KEY_PREFIX + id);
       }
       // One-off post-mount sync after the migration (same documented pattern
       // as the hydration effect above).
@@ -194,13 +216,13 @@ export function useLayoutManager(): UseLayoutManagerReturn {
     } catch {
       // Corrupted legacy index — leave the legacy keys untouched.
     }
-  }, [backend, readIds, refreshLayouts]);
+  }, [backend, readIds, readEntry, refreshLayouts]);
 
   const serializeState = useCallback(
     (): ChartLayoutState | null =>
       serializeChartLayout({
         chart: state.chart,
-        symbol: state.symbol?.ticker ?? "",
+        symbol: state.symbol,
         period: state.period?.label ?? "",
         indicatorAxes: state.indicatorAxes,
       }),
@@ -228,17 +250,12 @@ export function useLayoutManager(): UseLayoutManagerReturn {
         state: chartState,
       };
 
-      writeLayoutEntry(backend, id, entry);
-      const ids = readIds();
-      if (!ids.includes(id)) {
-        ids.push(id);
-        writeLayoutIndex(backend, ids);
-      }
+      if (!createLayoutEntry(backend, entry)) return null;
 
       upsertLayout(entry);
       return id;
     },
-    [backend, serializeState, upsertLayout, readIds],
+    [backend, serializeState, upsertLayout],
   );
 
   const loadLayout = useCallback(
@@ -248,8 +265,24 @@ export function useLayoutManager(): UseLayoutManagerReturn {
 
       const chartState = entry.state;
       if (chartState.version !== STATE_VERSION) return false;
+      if (!isRestorableLayoutState(chartState)) return false;
 
       const chart = state.chart;
+
+      // A layout is a full snapshot: its drawings are anchored to the prices of
+      // the saved symbol and make no sense on another one.
+      const ticker = chartState.meta?.symbol || entry.symbol;
+      if (ticker && ticker !== state.symbol?.ticker) {
+        dispatch({
+          type: "SET_SYMBOL",
+          symbol: chartState.meta?.symbolInfo ?? { ticker },
+        });
+      }
+      const periodLabel = chartState.meta?.period || entry.period;
+      if (periodLabel && periodLabel !== state.period?.label) {
+        const period = state.periods.find((p) => p.label === periodLabel);
+        if (period) dispatch({ type: "SET_PERIOD", period });
+      }
 
       // Clear existing drawings only. A bare removeOverlay() (no filter)
       // matches EVERY overlay in klinecharts — it wiped alert lines
@@ -261,6 +294,7 @@ export function useLayoutManager(): UseLayoutManagerReturn {
       // (flat Indicator[]). The previous code relied on `getIndicatorByPaneId`,
       // which is not a public klinecharts method, so the clear step never ran.
       for (const indicator of chart.getIndicators()) {
+        if (isHelperIndicator(indicator.name)) continue;
         chart.removeIndicator({ id: indicator.id });
       }
 
@@ -269,6 +303,9 @@ export function useLayoutManager(): UseLayoutManagerReturn {
       const newSubIndicators: Record<string, string> = {};
       const restoredAxes: Record<string, string> = {};
       const restoredVisibility: Record<string, boolean> = {};
+      const restoredParams = new Map<string, number[] | undefined>();
+      // Saved pane id -> pane id on this chart, for the drawings below.
+      const paneIds = new Map([["candle_pane", "candle_pane"]]);
 
       if (chartState.indicators) {
         for (const ind of chartState.indicators) {
@@ -276,7 +313,7 @@ export function useLayoutManager(): UseLayoutManagerReturn {
           // Use the canonical id convention so the restored indicators stay in
           // sync with useIndicators (removable, axis-trackable).
           const id = isMain ? `main_${ind.name}` : `sub_${ind.name}`;
-          chart.createIndicator(
+          const createdId = chart.createIndicator(
             {
               name: ind.name,
               id,
@@ -294,6 +331,10 @@ export function useLayoutManager(): UseLayoutManagerReturn {
             },
             isMain,
           );
+          // Not registered (a custom indicator the app no longer ships):
+          // listing it would leave a checked entry with nothing on the chart.
+          if (!createdId) continue;
+          restoredParams.set(id, ind.calcParams);
 
           if (ind.styles) {
             chart.overrideIndicator({
@@ -321,7 +362,9 @@ export function useLayoutManager(): UseLayoutManagerReturn {
             // axis overrides) goes through state.subIndicators, so a stale id
             // from the previous session's chart silently breaks them.
             const created = chart.getIndicators({ id })[0];
-            newSubIndicators[ind.name] = created?.paneId ?? ind.paneId;
+            const paneId = created?.paneId ?? ind.paneId;
+            newSubIndicators[ind.name] = paneId;
+            if (!paneIds.has(ind.paneId)) paneIds.set(ind.paneId, paneId);
           }
         }
       }
@@ -342,6 +385,9 @@ export function useLayoutManager(): UseLayoutManagerReturn {
         type: "SET_INDICATOR_VISIBILITY",
         visibility: restoredVisibility,
       });
+      for (const [id, params] of restoredParams) {
+        dispatch({ type: "SET_INDICATOR_PARAMS", id, params });
+      }
 
       // Restore drawings
       if (chartState.drawings) {
@@ -360,8 +406,13 @@ export function useLayoutManager(): UseLayoutManagerReturn {
           ) {
             continue;
           }
+          const paneId = drawing.paneId && paneIds.get(drawing.paneId);
+          // Its indicator could not be restored. On the candle pane the points
+          // would sit at meaningless prices.
+          if (drawing.paneId && !paneId) continue;
           chart.createOverlay({
             name: drawing.name,
+            ...(paneId ? { paneId } : {}),
             points: drawing.points,
             styles: drawing.styles,
             extendData: drawing.extendData,
@@ -379,9 +430,19 @@ export function useLayoutManager(): UseLayoutManagerReturn {
         }
       }
 
+      // Recorded actions refer to overlays and indicators that were replaced.
+      undoRedoStoreRef.current.clear();
       return true;
     },
-    [state.chart, dispatch, readEntry],
+    [
+      state.chart,
+      state.symbol,
+      state.period,
+      state.periods,
+      dispatch,
+      readEntry,
+      undoRedoStoreRef,
+    ],
   );
 
   const deleteLayout = useCallback(
@@ -402,7 +463,7 @@ export function useLayoutManager(): UseLayoutManagerReturn {
         name: name.trim(),
         lastModified: Date.now(),
       };
-      writeLayoutEntry(backend, id, updated);
+      if (!writeLayoutEntry(backend, id, updated)) return false;
       upsertLayout(updated);
       return true;
     },

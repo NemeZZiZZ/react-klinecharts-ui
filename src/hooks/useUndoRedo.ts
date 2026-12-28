@@ -174,6 +174,13 @@ export function useUndoRedo(): UseUndoRedoReturn {
                 axes: { ...state.indicatorAxes, [id]: yAxisId },
               });
             }
+            if (calcParams) {
+              dispatch({
+                type: "SET_INDICATOR_PARAMS",
+                id,
+                params: calcParams as number[],
+              });
+            }
             if (visible === false) {
               // Mirror the restored hidden state into the sparse visibility
               // map so isIndicatorVisible agrees with the chart.
@@ -354,6 +361,13 @@ export function useUndoRedo(): UseUndoRedoReturn {
               dispatch({
                 type: "SET_INDICATOR_AXES",
                 axes: { ...state.indicatorAxes, [id]: yAxisId },
+              });
+            }
+            if (calcParams) {
+              dispatch({
+                type: "SET_INDICATOR_PARAMS",
+                id,
+                params: calcParams as number[],
               });
             }
             if (visible === false) {

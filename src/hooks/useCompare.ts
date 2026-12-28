@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
+import { COMPARE_INDICATOR_PREFIX } from "../provider/layouts";
 import type {
   KLineData,
   IndicatorCreateTooltipDataSourceParams,
@@ -210,7 +211,7 @@ export function useCompare(): UseCompareReturn {
       // leaking a new template on every add (klinecharts has no unregister
       // API), while keeping different useCompare instances isolated when they
       // compare the same ticker on the same page.
-      const indicatorName = `__cmp_${instanceSalt}_${ticker}`;
+      const indicatorName = `${COMPARE_INDICATOR_PREFIX}${instanceSalt}_${ticker}`;
 
       registerIndicator({
         name: indicatorName,

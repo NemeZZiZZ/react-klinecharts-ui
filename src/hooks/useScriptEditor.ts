@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
+import { SCRIPT_INDICATOR_PREFIX } from "../provider/layouts";
 import type { Chart, KLineData } from "klinecharts";
 import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 import TA from "../utils/TA";
@@ -208,7 +209,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
       // React roots share the klinecharts registry with independent useId
       // counters, so the salt is unique only within one root.
       // `scriptCounter` is still used for display names below.
-      const indicatorName = `_custom_script_active_${instanceSalt}`;
+      const indicatorName = `${SCRIPT_INDICATOR_PREFIX}${instanceSalt}`;
 
       const figures = seriesKeys.map((key, i) => ({
         key,

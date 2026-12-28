@@ -199,4 +199,22 @@ describe("ChartCanvas", () => {
       warnSpy.mockRestore();
     });
   });
+
+  it("re-creates indicators with the user's edited calcParams", () => {
+    const { chart, getCtx } = renderCanvas();
+    act(() => {
+      getCtx()!.dispatch({ type: "SET_MAIN_INDICATORS", indicators: ["MA"] });
+      getCtx()!.dispatch({
+        type: "SET_INDICATOR_PARAMS",
+        id: "main_MA",
+        params: [7, 21],
+      });
+    });
+    act(() => capturedOnReady!(chart as unknown as Chart));
+
+    expect(chart.createIndicator).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "main_MA", calcParams: [7, 21] }),
+      true,
+    );
+  });
 });

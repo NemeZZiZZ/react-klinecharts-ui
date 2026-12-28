@@ -140,6 +140,12 @@ export interface KlinechartsUIState {
    */
   indicatorVisibility: Record<string, boolean>;
   /**
+   * User-edited `calcParams` per indicator id (`main_<name>` / `sub_<name>`).
+   * An absent key means the indicator's own defaults. Entries are dropped
+   * together with the indicator.
+   */
+  indicatorParams: Record<string, number[]>;
+  /**
    * Collapsed sub-indicator panes (`useIndicators`): pane id -> the pane
    * height it had before collapsing, so expanding can restore it.
    *
@@ -186,6 +192,8 @@ export type KlinechartsUIAction =
   | { type: "SET_SUB_INDICATORS"; indicators: Record<string, string> }
   | { type: "SET_INDICATOR_AXES"; axes: Record<string, string> }
   | { type: "SET_INDICATOR_VISIBILITY"; visibility: Record<string, boolean> }
+  /** Set one indicator's params; omit `params` to go back to the defaults. */
+  | { type: "SET_INDICATOR_PARAMS"; id: string; params?: number[] }
   | { type: "SET_COLLAPSED_PANES"; panes: Record<string, number> }
   | { type: "SET_ALERTS"; alerts: Alert[] }
   // Granular alert actions. `SET_ALERTS` does a full replace, which loses

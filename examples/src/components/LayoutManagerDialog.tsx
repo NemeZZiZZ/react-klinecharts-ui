@@ -36,13 +36,13 @@ export function LayoutManagerDialog({
 
   const handleSave = () => {
     if (!newName.trim()) return;
-    saveLayout(newName.trim());
+    // null means the storage rejected the write: keep the name for a retry.
+    if (saveLayout(newName.trim()) === null) return;
     setNewName("");
   };
 
   const handleLoad = (id: string) => {
-    loadLayout(id);
-    onOpenChange(false);
+    if (loadLayout(id)) onOpenChange(false);
   };
 
   const handleStartRename = (id: string, currentName: string) => {
@@ -52,7 +52,7 @@ export function LayoutManagerDialog({
 
   const handleConfirmRename = () => {
     if (editingId && editName.trim()) {
-      renameLayout(editingId, editName.trim());
+      if (!renameLayout(editingId, editName.trim())) return;
     }
     setEditingId(null);
     setEditName("");
