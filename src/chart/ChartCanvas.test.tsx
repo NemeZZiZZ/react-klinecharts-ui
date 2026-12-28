@@ -218,3 +218,46 @@ describe("ChartCanvas", () => {
     );
   });
 });
+
+describe("ChartCanvas — teardown", () => {
+  it("discards a history request that settles after unmount and clears isLoading", async () => {
+    // klinecharts opens the realtime subscription from the init callback, even
+    // on a disposed chart, so a late callback leaks a subscription.
+    let resolveHistory!: (data: never[]) => void;
+    const feed: Datafeed = {
+      ...fakeDatafeed(),
+      getHistoryKLineData: () => new Promise((r) => (resolveHistory = r)),
+    };
+    let latest: ReturnType<typeof useKlinechartsUI> | null = null;
+    const view = (mounted: boolean) => (
+      <KlinechartsUIProvider datafeed={feed}>
+        {mounted && <ChartCanvas />}
+        <StateProbe onState={(s) => (latest = s)} />
+      </KlinechartsUIProvider>
+    );
+    const { rerender } = render(view(true));
+    const loader = lastProps.dataLoader as {
+      getBars: (params: unknown) => Promise<void>;
+    };
+    const callback = vi.fn();
+    let request!: Promise<void>;
+    act(() => {
+      request = loader.getBars({
+        type: "init",
+        symbol: { ticker: "T" },
+        period: { span: 1, type: "minute" },
+        callback,
+      });
+    });
+    expect(latest!.state.isLoading).toBe(true);
+
+    rerender(view(false));
+    expect(latest!.state.isLoading).toBe(false);
+
+    await act(async () => {
+      resolveHistory([]);
+      await request;
+    });
+    expect(callback).not.toHaveBeenCalled();
+  });
+});

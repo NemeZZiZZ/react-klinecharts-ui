@@ -208,3 +208,23 @@ describe("useWatchlist — provider-owned subscriptions", () => {
     expect(h.a().items.map((i) => i.ticker).sort()).toEqual(["AAPL", "MSFT"]);
   });
 });
+
+describe("useWatchlist — late ticks of a dropped subscription", () => {
+  const priced = (close: number): KLineData => ({ ...BAR, close });
+
+  it("ignores a tick from the subscription a re-added ticker replaced", () => {
+    const feed = spyFeed();
+    const h = setup(feed);
+    act(() => h.a().addSymbol("ETH"));
+    const oldTick = feed.subscribe.mock.calls.at(-1)![2];
+    act(() => h.a().removeSymbol("ETH"));
+    act(() => h.a().addSymbol("ETH"));
+    const newTick = feed.subscribe.mock.calls.at(-1)![2];
+
+    act(() => newTick(priced(200)));
+    act(() => oldTick(priced(1)));
+
+    const row = h.a().items.find((i) => i.ticker === "ETH");
+    expect(row?.lastPrice).toBe(200);
+  });
+});

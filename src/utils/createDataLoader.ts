@@ -55,10 +55,22 @@ export function createDataLoader(
   // Concurrent init+forward requests share a single boolean in provider state;
   // a naive finally-dispatch(false) lets whichever request settles first clear
   // the flag while the other is still loading. Count in-flight requests and
-  // clear the flag only when the last one settles.
+  // clear the flag only when the last one settles. The count belongs to one
+  // generation: a superseded request neither clears the flag of the load that
+  // replaced it nor keeps it on when it never settles.
   let pendingRequests = 0;
-  const setLoading = (isLoading: boolean) => {
-    pendingRequests = Math.max(0, pendingRequests + (isLoading ? 1 : -1));
+  let pendingGen: number | null = null;
+  const beginLoading = (gen: number) => {
+    if (pendingGen !== gen) {
+      pendingGen = gen;
+      pendingRequests = 0;
+    }
+    pendingRequests++;
+    dispatch({ type: "SET_LOADING", isLoading: true });
+  };
+  const endLoading = (gen: number) => {
+    if (gen !== genCounter.current) return;
+    pendingRequests--;
     dispatch({ type: "SET_LOADING", isLoading: pendingRequests > 0 });
   };
 
@@ -66,27 +78,31 @@ export function createDataLoader(
 
   return {
     getBars: async (params) => {
-      // Generation captured by the init/forward branches; read by the catch
-      // path so a STALE request that rejects after a newer init delivered does
-      // not invoke its callback: an empty init response would wipe the freshly
-      // loaded chart, and an empty forward response would permanently disable
-      // forward pagination until the next resetData.
-      let gen: number | null = null;
+      const replaying = isReplaying();
+      // Generation this request belongs to: an init (or any replayed request)
+      // starts a new one, everything else joins the current. The catch path
+      // reads it so a STALE request that rejects after a newer init delivered
+      // does not invoke its callback: an empty init response would wipe the
+      // freshly loaded chart, and an empty forward response would permanently
+      // disable forward pagination until the next resetData.
+      //
+      // Replay bumps it so a LIVE request still in flight when the replay
+      // started is discarded when it settles: startReplay flips the flag
+      // before resetData(), so the replayed init would otherwise leave the
+      // counter untouched and the late live init would wipe the prefix.
+      const gen =
+        replaying || params.type === "init"
+          ? ++genCounter.current
+          : genCounter.current;
       try {
-        setLoading(true);
+        beginLoading(gen);
 
         // Replay short-circuit: serve the saved buffer truncated to the replay
         // index, regardless of the requested type. Only the "init" type is
         // expected during a session (chart.resetData triggers an init), but we
         // handle every type uniformly so a forward/backward request can never
         // escape into the live datafeed mid-replay.
-        if (isReplaying() && replay) {
-          // Bump the generation so a LIVE request still in flight when the
-          // replay started is discarded when it settles: startReplay flips
-          // the flag before resetData(), so this replayed init would
-          // otherwise leave the counter untouched and the late live init
-          // would pass the staleness check and wipe the replayed prefix.
-          gen = ++genCounter.current;
+        if (replaying && replay) {
           const slice = replay.savedData.current.slice(
             0,
             replay.index.current,
@@ -97,7 +113,6 @@ export function createDataLoader(
 
         if (params.type === "init") {
           oldestTimestamp = null;
-          gen = ++genCounter.current;
           const data = await datafeed.getHistoryKLineData(
             params.symbol,
             { ...params.period, label: "" },
@@ -128,7 +143,6 @@ export function createDataLoader(
             backward: false,
           });
         } else if (params.type === "forward" && oldestTimestamp !== null) {
-          gen = genCounter.current;
           const anchor = oldestTimestamp;
           const data = await datafeed.getHistoryKLineData(
             params.symbol,
@@ -164,11 +178,11 @@ export function createDataLoader(
           params.callback([], { forward: false, backward: false });
         }
       } catch (error) {
-        if (gen !== null && gen !== genCounter.current) return; // stale request — the newer init owns the pipeline
+        if (gen !== genCounter.current) return; // stale request — the newer init owns the pipeline
         console.error("Failed to load chart data:", error);
         params.callback([], { forward: false, backward: false });
       } finally {
-        setLoading(false);
+        endLoading(gen);
       }
     },
     subscribeBar: (params) => {

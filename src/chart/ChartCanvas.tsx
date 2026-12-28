@@ -236,6 +236,11 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
     useEffect(
       () => () => {
         clearHeightWarnTimer();
+        // Discard requests still in flight: klinecharts opens the realtime
+        // subscription from the init callback even on a disposed chart, and
+        // nothing would ever close it.
+        loaderGenRef.current++;
+        dispatch({ type: "SET_LOADING", isLoading: false });
         dispatch({ type: "SET_CHART", chart: null });
       },
       [dispatch, clearHeightWarnTimer],

@@ -503,3 +503,71 @@ describe("createDataLoader — replay intercept", () => {
     expect(feed.subscribe).not.toHaveBeenCalled();
   });
 });
+
+describe("createDataLoader — isLoading ownership", () => {
+  const params = (type: string) =>
+    ({
+      type,
+      symbol: { ticker: "T" },
+      period: { span: 1, type: "minute" },
+      callback: vi.fn(),
+    }) as never;
+  const lastFlag = (dispatch: ReturnType<typeof vi.fn>) =>
+    dispatch.mock.calls
+      .map((c) => c[0] as KlinechartsUIAction)
+      .filter((a) => a.type === "SET_LOADING")
+      .map((a) => (a as { isLoading: boolean }).isLoading)
+      .at(-1);
+
+  it("a stale request of a swapped-out loader does not clear the flag of the current init", async () => {
+    const dispatch = vi.fn();
+    const genRef = { current: 0 };
+    let resolveOld!: (data: KLineData[]) => void;
+    let resolveNew!: (data: KLineData[]) => void;
+    const oldLoader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: () => new Promise((r) => (resolveOld = r)),
+      },
+      dispatch,
+      undefined,
+      genRef,
+    );
+    const newLoader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: () => new Promise((r) => (resolveNew = r)),
+      },
+      dispatch,
+      undefined,
+      genRef,
+    );
+    const oldInit = oldLoader.getBars(params("init"));
+    const newInit = newLoader.getBars(params("init"));
+
+    resolveOld(bars(2));
+    await oldInit;
+    expect(lastFlag(dispatch)).toBe(true);
+
+    resolveNew(bars(2));
+    await newInit;
+    expect(lastFlag(dispatch)).toBe(false);
+  });
+
+  it("a superseded request that never settles does not keep the flag on", async () => {
+    const dispatch = vi.fn();
+    const loader = createDataLoader(
+      {
+        ...makeDatafeed([]),
+        getHistoryKLineData: vi
+          .fn()
+          .mockImplementationOnce(() => new Promise(() => {}))
+          .mockImplementationOnce(async () => bars(3)),
+      },
+      dispatch,
+    );
+    void loader.getBars(params("init"));
+    await loader.getBars(params("init"));
+    expect(lastFlag(dispatch)).toBe(false);
+  });
+});

@@ -319,23 +319,27 @@ export function useScriptEditor(): UseScriptEditorReturn {
     setStatus("Script exported.");
   }, [code, scriptName]);
 
+  const latestImportRef = useRef<FileReader | null>(null);
   const importScript = useCallback(
     (file: File) => {
       const reader = new FileReader();
+      latestImportRef.current = reader;
       reader.onload = (e) => {
+        // A later import owns the editor, even if this file was slower to read.
+        if (latestImportRef.current !== reader) return;
         const content = e.target?.result as string;
         if (content) {
           setCode(content);
-          if (!scriptName) {
-            setScriptName(file.name.replace(/\.(js|ts|txt)$/i, ""));
-          }
+          setScriptName(
+            (current) => current || file.name.replace(/\.(js|ts|txt)$/i, ""),
+          );
           setError("");
           setStatus(`Loaded ${file.name}`);
         }
       };
       reader.readAsText(file);
     },
-    [scriptName],
+    [],
   );
 
   return {

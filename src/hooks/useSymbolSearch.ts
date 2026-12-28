@@ -19,17 +19,48 @@ export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
   const [isSearching, setIsSearching] = useState(false);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // AbortController for the in-flight fetch — cancelled when a new query arrives.
-  const abortRef = useRef<AbortController | null>(null);
+  // The in-flight fetch — cancelled when a new query arrives, repeated when the
+  // datafeed is swapped. Null once it settles.
+  const inFlightRef = useRef<{
+    query: string;
+    controller: AbortController;
+  } | null>(null);
 
   // The debounced continuation fires up to `debounceMs` after the keystroke —
   // by then the `datafeed` prop may have been swapped. Read it through a ref
   // so a pending search always queries the CURRENT feed instead of a stale
   // closure (and so `setQuery` keeps a stable identity across feed swaps).
   const datafeedRef = useRef(datafeed);
+
+  const runSearch = useCallback(async (q: string) => {
+    const controller = new AbortController();
+    inFlightRef.current = { query: q, controller };
+
+    let data: PartialSymbolInfo[] = [];
+    try {
+      // searchSymbols is optional on the Datafeed — without it the search
+      // resolves to an empty result list instead of throwing.
+      data =
+        (await datafeedRef.current.searchSymbols?.(q, controller.signal)) ?? [];
+    } catch {
+      // A failed search shows an empty list.
+    }
+    if (controller.signal.aborted) return;
+    inFlightRef.current = null;
+    setResults(data);
+    setIsSearching(false);
+  }, []);
+
   useEffect(() => {
+    if (datafeedRef.current === datafeed) return;
     datafeedRef.current = datafeed;
-  }, [datafeed]);
+    // The answer of the old feed is no longer wanted — ask the new one.
+    const inFlight = inFlightRef.current;
+    if (inFlight) {
+      inFlight.controller.abort();
+      void runSearch(inFlight.query);
+    }
+  }, [datafeed, runSearch]);
 
   // Cancels the pending debounce timer and any in-flight request. Shared by
   // setQuery (new input), selectSymbol and clearResults — without it a
@@ -40,8 +71,8 @@ export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    abortRef.current?.abort();
-    abortRef.current = null;
+    inFlightRef.current?.controller.abort();
+    inFlightRef.current = null;
   }, []);
 
   const setQuery = useCallback(
@@ -58,31 +89,12 @@ export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
       }
 
       setIsSearching(true);
-      timerRef.current = setTimeout(async () => {
-        const controller = new AbortController();
-        abortRef.current = controller;
-
-        try {
-          // searchSymbols is optional on the Datafeed — without it the search
-          // resolves to an empty result list instead of throwing.
-          const data =
-            (await datafeedRef.current.searchSymbols?.(q, controller.signal)) ??
-            [];
-          if (!controller.signal.aborted) {
-            setResults(data);
-          }
-        } catch {
-          if (!controller.signal.aborted) {
-            setResults([]);
-          }
-        } finally {
-          if (!controller.signal.aborted) {
-            setIsSearching(false);
-          }
-        }
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        void runSearch(q);
       }, debounceMs);
     },
-    [debounceMs, cancelPending]
+    [debounceMs, cancelPending, runSearch]
   );
 
   const selectSymbol = useCallback(
@@ -91,8 +103,8 @@ export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
       dispatch({ type: "SET_SYMBOL", symbol });
       setQueryState("");
       setResults([]);
-      // The aborted fetch deliberately skips its state resets (see the
-      // finally above), so the searching flag must be cleared here — same
+      // The aborted fetch deliberately skips its state updates (see
+      // runSearch), so the searching flag must be cleared here — same
       // as clearResults — or the spinner stays on after selecting mid-search.
       setIsSearching(false);
     },
@@ -110,7 +122,7 @@ export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      abortRef.current?.abort();
+      inFlightRef.current?.controller.abort();
     };
   }, []);
 

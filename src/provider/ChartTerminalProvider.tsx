@@ -219,7 +219,7 @@ export function KlinechartsUIProvider({
   );
 
   // Lazy initializer — runs only once, avoiding a new object on every render.
-  const [state, dispatch] = useReducer(
+  const [reducerState, dispatch] = useReducer(
     reducer,
     {
       datafeed,
@@ -368,6 +368,16 @@ export function KlinechartsUIProvider({
         screenshotUrl: null,
       };
     },
+  );
+
+  // The datafeed is a prop and can be swapped at runtime, so the public state
+  // mirrors the live one instead of the feed captured by the initializer.
+  const state = useMemo<KlinechartsUIState>(
+    () =>
+      reducerState.datafeed === datafeed
+        ? reducerState
+        : { ...reducerState, datafeed },
+    [reducerState, datafeed],
   );
 
   const fullscreenContainerRef = useRef<HTMLElement | null>(null);
@@ -529,51 +539,60 @@ export function KlinechartsUIProvider({
   }, [state.chart, startDrawingPoll, stopDrawingPoll, refreshDrawingOverlays]);
 
   // --- Shared watchlist subscriptions (one per ticker per provider) ---------
-  const updateWatchlistItem = useCallback(
-    (ticker: string, bar: KLineData) => {
-      const prev = watchlistStore.get() as WatchlistItem[];
-      if (!prev.some((item) => item.ticker === ticker)) return;
-      watchlistStore.set(applyWatchlistTick(prev, ticker, bar));
+  // Opens the subscription and records it. Returns false (and leaves no record)
+  // when the feed throws, so a later attempt is not blocked by a stale entry.
+  const openWatchlistSub = useCallback(
+    (ticker: string, period: TerminalPeriod): boolean => {
+      const subs = watchlistSubsRef.current;
+      // The feed is stored PER SUB: a datafeed swap must unsubscribe from the
+      // feed the sub was opened on, never from the new one.
+      const sub = {
+        symbolInfo: { ticker } as SymbolInfo,
+        period,
+        feed: datafeed,
+      };
+      // Recorded BEFORE subscribing: a feed may emit its first quote
+      // synchronously, and a concurrent unsubscribe must see the sub.
+      subs.set(ticker, sub);
+      try {
+        datafeed.subscribe(sub.symbolInfo, period, (bar: KLineData) => {
+          // A feed can still deliver ticks after unsubscribe (or never honour
+          // it); only the current sub of the ticker may touch the row.
+          if (subs.get(ticker) !== sub) return;
+          watchlistStore.set(
+            applyWatchlistTick(
+              watchlistStore.get() as WatchlistItem[],
+              ticker,
+              bar,
+            ),
+          );
+        });
+        return true;
+      } catch {
+        subs.delete(ticker);
+        return false;
+      }
     },
-    [watchlistStore],
+    [datafeed, watchlistStore],
   );
 
   const subscribeWatchlist = useCallback(
     (ticker: string) => {
       if (watchlistSubsRef.current.has(ticker)) return;
-      const symbolInfo = { ticker } as SymbolInfo;
-      const period = stateRef.current.period;
       // Add the row BEFORE subscribing: a feed that emits its first quote
-      // synchronously inside subscribe() would otherwise hit
-      // updateWatchlistItem's "not listed" guard and the snapshot was lost.
+      // synchronously inside subscribe() would otherwise find no row to
+      // update and the snapshot would be lost.
       const prev = watchlistStore.get() as WatchlistItem[];
       const addedRow = !prev.some((item) => item.ticker === ticker);
       if (addedRow) {
         watchlistStore.set([...prev, blankWatchlistItem(ticker)]);
       }
-      // Record the sub BEFORE subscribing so a concurrent unsubscribe can see
-      // it, but roll everything back if the feed throws — otherwise the
-      // dup-guard above would block every retry forever. The feed is stored
-      // PER SUB: a datafeed swap must unsubscribe from the feed the sub was
-      // opened on, never from the new one.
-      watchlistSubsRef.current.set(ticker, {
-        symbolInfo,
-        period,
-        feed: datafeed,
-      });
-      try {
-        datafeed.subscribe(symbolInfo, period, (bar: KLineData) =>
-          updateWatchlistItem(ticker, bar),
-        );
-      } catch {
-        watchlistSubsRef.current.delete(ticker);
-        if (addedRow) {
-          const cur = watchlistStore.get() as WatchlistItem[];
-          watchlistStore.set(cur.filter((item) => item.ticker !== ticker));
-        }
+      if (!openWatchlistSub(ticker, stateRef.current.period) && addedRow) {
+        const cur = watchlistStore.get() as WatchlistItem[];
+        watchlistStore.set(cur.filter((item) => item.ticker !== ticker));
       }
     },
-    [datafeed, updateWatchlistItem, watchlistStore],
+    [openWatchlistSub, watchlistStore],
   );
 
   const unsubscribeWatchlist = useCallback(
@@ -615,24 +634,9 @@ export function KlinechartsUIProvider({
       } catch {
         // ignore — the row below re-subscribes either way
       }
-      const symbolInfo = { ticker } as SymbolInfo;
-      // Record-then-subscribe mirrors subscribeWatchlist; on a throwing feed,
-      // drop the record so the NEXT effect run retries instead of leaving the
-      // ticker permanently silent behind a fresh-looking entry.
-      watchlistSubsRef.current.set(ticker, {
-        symbolInfo,
-        period,
-        feed: datafeed,
-      });
-      try {
-        datafeed.subscribe(symbolInfo, period, (bar: KLineData) =>
-          updateWatchlistItem(ticker, bar),
-        );
-      } catch {
-        watchlistSubsRef.current.delete(ticker);
-      }
+      openWatchlistSub(ticker, period);
     });
-  }, [state.period, datafeed, updateWatchlistItem]);
+  }, [state.period, datafeed, openWatchlistSub]);
 
   // Unsubscribe everything on provider unmount (the hook no longer owns any
   // subscription, so a shared per-ticker sub must not outlive the provider).
