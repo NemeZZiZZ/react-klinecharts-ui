@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export interface Annotation {
   id: string;
@@ -44,7 +44,7 @@ function annotationOverlay(annotation: Annotation) {
 }
 
 export function useAnnotations(): UseAnnotationsReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart");
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   // Ids of the overlays created by THIS instance. The groupId "annotations"
   // is a module constant shared by every useAnnotations instance on the

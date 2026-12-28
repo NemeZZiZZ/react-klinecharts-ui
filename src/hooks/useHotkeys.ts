@@ -5,7 +5,7 @@ import {
   getSupportedHotkeys,
 } from "klinecharts";
 import type { HotkeyTemplate, Hotkey } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export type { HotkeyTemplate, Hotkey } from "klinecharts";
 export type { HotkeyActionParams } from "klinecharts";
@@ -59,7 +59,7 @@ function readSupportedHotkeys(): string[] {
  * per-chart enable/exclude switches operate on the provider's chart instance.
  */
 export function useHotkeys(): UseHotkeysReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart");
 
   const registerHotkey = useCallback((template: HotkeyTemplate) => {
     registerHotkeyGlobal(template);

@@ -4,7 +4,10 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import type { SharedState } from "../provider/types";
 import {
   defaultSettings,
@@ -60,7 +63,7 @@ export interface UseKlinechartsUISettingsReturn extends KlinechartsUISettingsSta
 }
 
 export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "theme");
   const { settingsStore } = useKlinechartsUIDispatch();
 
   // Settings live in a provider-owned store, NOT in this hook's useState: two

@@ -10,7 +10,8 @@ import {
 import { KLineChart } from "react-klinecharts";
 import type { Chart, Options, DeepPartial, Styles } from "klinecharts";
 import {
-  useKlinechartsUI,
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import { createDataLoader } from "../utils/createDataLoader";
 
@@ -66,15 +67,26 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
     { className, style, children, options, styles },
     ref,
   ): ReactNode {
+    const state = useKlinechartsUIState(
+      "indicatorAxes",
+      "indicatorParams",
+      "indicatorVisibility",
+      "locale",
+      "mainIndicators",
+      "period",
+      "subIndicators",
+      "symbol",
+      "theme",
+      "timezone",
+    );
     const {
-      state,
       dispatch,
       datafeed,
       replayActiveRef,
       replayRestoreRef,
       replaySavedDataRef,
       replayIndexRef,
-    } = useKlinechartsUI();
+    } = useKlinechartsUIDispatch();
 
     // Generation counter shared by every loader instance of THIS chart: when the
     // datafeed prop is swapped, the rebuilt loader bumps the same counter, so an

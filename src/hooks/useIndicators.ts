@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from "react";
 import type { Chart, YAxisOverride } from "klinecharts";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import {
   MAIN_INDICATORS,
   SUB_INDICATORS,
@@ -121,7 +124,15 @@ function applyYAxisOptions(
 }
 
 export function useIndicators(): UseIndicatorsReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState(
+    "chart",
+    "collapsedPanes",
+    "indicatorAxes",
+    "indicatorVisibility",
+    "mainIndicators",
+    "subIndicators",
+  );
+  const { dispatch } = useKlinechartsUIDispatch();
   const { undoRedoListenerRef, getState } = useKlinechartsUIDispatch();
 
   // Collapsed panes (pane id -> height before collapsing) live in provider

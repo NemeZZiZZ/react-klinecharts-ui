@@ -5,7 +5,10 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 // Storage backend, serialization and the layout types live in the provider
 // layer: the saved-layout list and the auto-save sweep are provider-owned
 // (one storage key per chart — not one per hook instance), so the hook is a
@@ -71,7 +74,15 @@ export interface UseLayoutManagerReturn {
  * historical keys, so layouts saved by earlier versions keep working.
  */
 export function useLayoutManager(): UseLayoutManagerReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState(
+    "chart",
+    "indicatorAxes",
+    "period",
+    "periods",
+    "subIndicators",
+    "symbol",
+  );
+  const { dispatch } = useKlinechartsUIDispatch();
   const {
     storage,
     layoutStore,

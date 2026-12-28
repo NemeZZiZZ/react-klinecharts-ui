@@ -1,5 +1,8 @@
 import { useCallback, useMemo } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import { getTimezoneOffset, TIMEZONES } from "../data/timezones";
 
 export interface TimezoneItem {
@@ -16,7 +19,8 @@ export interface UseTimezoneReturn {
 }
 
 export function useTimezone(): UseTimezoneReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "timezone");
+  const { dispatch } = useKlinechartsUIDispatch();
 
   const timezones = useMemo(
     () =>

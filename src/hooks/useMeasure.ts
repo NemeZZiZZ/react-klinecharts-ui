@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Chart } from "klinecharts";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import { removeOverlayScoped } from "../utils/overlays";
 import type { MeasurePoint, MeasureResult } from "../provider/featureTypes";
@@ -47,7 +47,8 @@ const consumersByChart = new WeakMap<Chart, number>();
  * where each is mounted.
  */
 export function useMeasure(): UseMeasureReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "measure");
+  const { dispatch } = useKlinechartsUIDispatch();
   const { getState } = useKlinechartsUIDispatch();
   const { isActive, fromPoint, result } = state.measure;
 

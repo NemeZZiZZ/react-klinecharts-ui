@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
 import { SCRIPT_INDICATOR_PREFIX } from "../provider/layouts";
 import type { Chart, KLineData } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 import TA from "../utils/TA";
 
 const DEFAULT_SCRIPT = `// Custom Indicator — Pine Script Style
@@ -100,7 +100,11 @@ export interface UseScriptEditorReturn {
  * Must return an array of objects, one per candle. Each key = one chart series.
  */
 export function useScriptEditor(): UseScriptEditorReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState(
+    "chart",
+    "mainIndicators",
+    "subIndicators",
+  );
 
   const [code, setCode] = useState(DEFAULT_SCRIPT);
   const [scriptName, setScriptName] = useState("");

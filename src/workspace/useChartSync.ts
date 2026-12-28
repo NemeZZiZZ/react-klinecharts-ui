@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Chart, Coordinate, Point } from "klinecharts";
 import { useWorkspace } from "./WorkspaceContext";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export interface UseChartSyncOptions {
   /** This cell's id; must match a cell in the workspace state. */
@@ -101,7 +101,7 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     state: workspaceState,
     dispatch: workspaceDispatch,
   } = useWorkspace();
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "period", "symbol");
   const chart = state.chart;
 
   // Register/unregister this provider's chart instance with the workspace.

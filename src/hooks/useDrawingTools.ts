@@ -6,7 +6,10 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import { DRAWING_CATEGORIES, type MagnetMode } from "../data/drawings";
 import {
   DRAWING_GROUP_ID,
@@ -89,7 +92,7 @@ export function drawingLabel(name: string): string {
 }
 
 export function useDrawingTools(): UseDrawingToolsReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart");
   const {
     undoRedoListenerRef,
     drawingOverlaysStore,

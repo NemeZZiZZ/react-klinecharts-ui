@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export type ExportFormat = "csv" | "json";
 
@@ -11,7 +11,7 @@ export interface UseDataExportReturn {
 }
 
 export function useDataExport(): UseDataExportReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "symbol");
 
   const exportAll = useCallback(
     (format: ExportFormat) => {

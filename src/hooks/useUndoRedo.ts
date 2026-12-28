@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import {
   getOverlaysScoped,
   removeOverlayScoped,
@@ -46,7 +46,7 @@ export interface UseUndoRedoReturn {
  * provider and drive the owning instance.
  */
 export function useUndoRedo(): UseUndoRedoReturn {
-  const { dispatch } = useKlinechartsUI();
+  const { dispatch } = useKlinechartsUIDispatch();
   const {
     undoRedoListenerRef,
     undoRedoInstancesRef,

@@ -1,5 +1,6 @@
+import type { Chart } from "klinecharts";
 import { useCallback, useEffect, useRef } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 import type { OrderLineExtendData } from "../extensions/overlays/orderLine";
 
 export interface OrderLineOptions extends OrderLineExtendData {
@@ -46,7 +47,7 @@ export interface UseOrderLinesReturn {
  * lock/mode and drag callback).
  */
 function createOrderLineOverlay(
-  chart: NonNullable<ReturnType<typeof useKlinechartsUI>["state"]["chart"]>,
+  chart: Chart,
   id: string,
   options: OrderLineOptions,
   callbacksRef: React.MutableRefObject<Map<string, (price: number) => void>>,
@@ -84,7 +85,7 @@ function createOrderLineOverlay(
 }
 
 export function useOrderLines(): UseOrderLinesReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart");
 
   // Map of id → onPriceChange callback. The stable onPressedMoveEnd closure
   // reads from this ref so callbacks can be updated without re-creating overlays.

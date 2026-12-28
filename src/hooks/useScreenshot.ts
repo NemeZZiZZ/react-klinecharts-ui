@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 
 export interface UseScreenshotReturn {
@@ -12,7 +12,8 @@ export interface UseScreenshotReturn {
 }
 
 export function useScreenshot(): UseScreenshotReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "screenshotUrl", "theme");
+  const { dispatch } = useKlinechartsUIDispatch();
   const { getState } = useKlinechartsUIDispatch();
 
   const capture = useCallback(() => {

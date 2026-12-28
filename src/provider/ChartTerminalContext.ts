@@ -1,4 +1,9 @@
-import { createContext, useContext } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type {
   KlinechartsUIState,
   KlinechartsUIContextValue,
@@ -28,7 +33,8 @@ export function useKlinechartsUIDispatch(): KlinechartsUIDispatchValue {
 
 /**
  * Primary hook — returns the full combined context value.
- * For performance-sensitive cases, prefer the two split hooks internally.
+ * Re-renders on every state change; inside the package use
+ * `useKlinechartsUIState` and `useKlinechartsUIDispatch` instead.
  */
 export function useKlinechartsUI(): KlinechartsUIContextValue {
   const state = useContext(KlinechartsUIStateContext);
@@ -39,4 +45,35 @@ export function useKlinechartsUI(): KlinechartsUIContextValue {
     );
   }
   return { state, ...dispatch };
+}
+
+/**
+ * The listed fields of the provider state. Unlike `useKlinechartsUI`, the
+ * component re-renders only when one of them changes. `keys` must be the same
+ * on every render.
+ *
+ * @internal
+ */
+export function useKlinechartsUIState<K extends keyof KlinechartsUIState>(
+  ...keys: K[]
+): Pick<KlinechartsUIState, K> {
+  const { stateStore } = useKlinechartsUIDispatch();
+  const [pick] = useState(() => createPicker(keys));
+  const getSnapshot = () => pick(stateStore.get());
+  return useSyncExternalStore(stateStore.subscribe, getSnapshot, getSnapshot);
+}
+
+/** Returns the previous object while the picked fields stay identical. */
+function createPicker<K extends keyof KlinechartsUIState>(keys: K[]) {
+  let last: Pick<KlinechartsUIState, K> | null = null;
+  return (state: KlinechartsUIState): Pick<KlinechartsUIState, K> => {
+    const previous = last;
+    if (previous && keys.every((key) => Object.is(previous[key], state[key]))) {
+      return previous;
+    }
+    const next = {} as Pick<KlinechartsUIState, K>;
+    for (const key of keys) next[key] = state[key];
+    last = next;
+    return next;
+  };
 }

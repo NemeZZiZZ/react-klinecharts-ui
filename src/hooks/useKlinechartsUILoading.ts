@@ -1,10 +1,10 @@
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export interface UseKlinechartsUILoadingReturn {
   isLoading: boolean;
 }
 
 export function useKlinechartsUILoading(): UseKlinechartsUILoadingReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("isLoading");
   return { isLoading: state.isLoading };
 }

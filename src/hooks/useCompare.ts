@@ -6,7 +6,10 @@ import type {
   IndicatorCreateTooltipDataSourceParams,
   IndicatorTooltipData,
 } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 
 export interface CompareSymbol {
   ticker: string;
@@ -66,7 +69,8 @@ export interface CompareIndicatorResult {
  * indicator tooltip via `createTooltipDataSource`.
  */
 export function useCompare(): UseCompareReturn {
-  const { state, datafeed } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "period", "symbol");
+  const { datafeed } = useKlinechartsUIDispatch();
   const [symbols, setSymbols] = useState<CompareSymbol[]>([]);
   const indicatorsRef = useRef<
     Map<string, { name: string; indicatorId: string | null }>

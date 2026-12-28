@@ -1,5 +1,6 @@
 import {
-  useReducer,
+  useState,
+  useSyncExternalStore,
   useMemo,
   useEffect,
   useLayoutEffect,
@@ -70,33 +71,40 @@ export function KlinechartsUIProvider({
     [],
   );
 
-  // Lazy initializer — runs only once, avoiding a new object on every render.
-  const [reducerState, dispatch] = useReducer(
-    reducer,
-    {
-      datafeed,
-      defaultSymbol,
-      defaultPeriod,
-      defaultTheme,
-      defaultTimezone,
-      defaultMainIndicators,
-      defaultSubIndicators,
-      defaultLocale,
-      periods,
-      styles,
-      storage: resolvedStorage,
-    },
-    createInitialState,
+  // The single source of truth. The provider and every hook subscribe to it, so
+  // they always render the same state, and `getState` never lags a dispatch.
+  const [stateStore] = useState(() =>
+    createSharedState(
+      createInitialState({
+        datafeed,
+        defaultSymbol,
+        defaultPeriod,
+        defaultTheme,
+        defaultTimezone,
+        defaultMainIndicators,
+        defaultSubIndicators,
+        defaultLocale,
+        periods,
+        styles,
+        storage: resolvedStorage,
+      }),
+    ),
+  );
+  const getState = stateStore.get;
+  const storedState = useSyncExternalStore(
+    stateStore.subscribe,
+    getState,
+    getState,
   );
 
   // The datafeed is a prop and can be swapped at runtime, so the public state
-  // mirrors the live one instead of the feed captured by the initializer.
+  // mirrors the live one; the store follows in the layout effect below.
   const state = useMemo<KlinechartsUIState>(
     () =>
-      reducerState.datafeed === datafeed
-        ? reducerState
-        : { ...reducerState, datafeed },
-    [reducerState, datafeed],
+      storedState.datafeed === datafeed
+        ? storedState
+        : { ...storedState, datafeed },
+    [storedState, datafeed],
   );
 
   const fullscreenContainerRef = useRef<HTMLElement | null>(null);
@@ -118,15 +126,6 @@ export function KlinechartsUIProvider({
   // the loader — created once per chart — always sees the current flag.
   const replayActiveRef = useRef(false);
 
-  // Tracks the current state so enhancedDispatch can compute the new state
-  // synchronously (reducer is pure, so we can call it before dispatch).
-  // `enhancedDispatch` keeps this ref in sync on every dispatched action; the
-  // effect below catches any state change that bypasses enhancedDispatch (e.g.
-  // SET_CHART registered from a hook). Mutating a ref during render is not
-  // allowed by React 19, so we defer to a commit-phase effect.
-  const stateRef = useRef(state);
-  const getState = useCallback(() => stateRef.current, []);
-
   // Keep latest callbacks in a ref so enhancedDispatch closure never goes stale.
   const callbacksRef = useRef({
     onStateChange,
@@ -138,14 +137,18 @@ export function KlinechartsUIProvider({
     onSubIndicatorsChange,
   });
 
-  useEffect(() => {
-    stateRef.current = state;
+  // Layout effects run before every passive effect of the commit, so a child
+  // that dispatches from its mount effect meets up-to-date refs.
+  useLayoutEffect(() => {
+    if (getState().datafeed !== datafeed) {
+      stateStore.set((prev) => ({ ...prev, datafeed }));
+    }
     // One-way propagation: stopReplay clears the ref EARLY (before its
     // dispatched state commits), so blindly mirroring `state.replay.
     // isReplaying` here would transiently RE-ARM the ref from the stale
     // state of the same commit (a getBars entering that window would be
     // served the old replay slice). startReplay sets the ref itself.
-    if (!state.replay.isReplaying) {
+    if (!getState().replay.isReplaying) {
       replayActiveRef.current = false;
     }
     callbacksRef.current = {
@@ -160,16 +163,14 @@ export function KlinechartsUIProvider({
   });
 
   /**
-   * Wraps dispatch so that per-action callbacks are called synchronously.
-   * Because React's dispatch is async, we pre-compute the new state by
-   * calling reducer() directly (it is pure) — this gives onStateChange the
-   * correct post-action state without any useEffect delay.
+   * Applies the action to the store and calls the per-action callbacks
+   * synchronously, so onStateChange gets the post-action state and sequential
+   * dispatches in one tick build on each other.
    */
   const enhancedDispatch = useCallback((action: KlinechartsUIAction) => {
-    const prevState = stateRef.current;
+    const prevState = stateStore.get();
     const newState = reducer(prevState, action);
-    stateRef.current = newState; // Update immediately so sequential sync dispatches see the new state
-    dispatch(action);
+    stateStore.set(() => newState);
     const cbs = callbacksRef.current;
     cbs.onStateChange?.(action, newState, prevState);
     switch (action.type) {
@@ -192,7 +193,7 @@ export function KlinechartsUIProvider({
         cbs.onSubIndicatorsChange?.(action.indicators);
         break;
     }
-  }, []);
+  }, [stateStore]);
 
   const {
     drawingOverlaysStore,
@@ -266,10 +267,11 @@ export function KlinechartsUIProvider({
   // remounted on symbol/period change, so the picture has to be dropped here;
   // doing it in useScreenshot would wipe it whenever another consumer mounts.
   useEffect(() => {
-    if (stateRef.current.screenshotUrl === null) return;
+    if (getState().screenshotUrl === null) return;
     enhancedDispatch({ type: "SET_SCREENSHOT_URL", url: null });
   }, [
     enhancedDispatch,
+    getState,
     state.chart,
     shownTicker,
     shownSpan,
@@ -304,6 +306,7 @@ export function KlinechartsUIProvider({
       onSettingsChange,
       fullscreenContainerRef,
       getState,
+      stateStore,
       undoRedoListenerRef,
       undoRedoInstancesRef,
       undoRedoStoreRef,
@@ -329,6 +332,7 @@ export function KlinechartsUIProvider({
     [
       enhancedDispatch,
       getState,
+      stateStore,
       alertTriggeredListenersRef,
       replayIntervalRef,
       replaySavedDataRef,

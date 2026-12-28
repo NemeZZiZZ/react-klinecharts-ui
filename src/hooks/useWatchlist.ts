@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import type { WatchlistItem } from "../provider/watchlist";
 import type { SharedState } from "../provider/types";
@@ -28,7 +28,7 @@ export interface UseWatchlistReturn {
  * quoting the old timeframe after a period switch.
  */
 export function useWatchlist(): UseWatchlistReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("symbol");
   const {
     dispatch,
     watchlistStore,

@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { XAxisOverride, YAxisOverride, YAxisFilter, YAxis, Nullable } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export type { XAxisOverride, YAxisOverride, YAxisFilter, YAxis } from "klinecharts";
 
@@ -57,7 +57,7 @@ type AxisOverrideChart = {
  * additional secondary Y-axes, use {@link useIndicators} instead.
  */
 export function useChartAxes(): UseChartAxesReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart");
 
   const overrideXAxis = useCallback(
     (override: XAxisOverride) => {
