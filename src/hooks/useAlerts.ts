@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import type { Alert, AlertCondition, AlertTarget } from "../provider/featureTypes";
 import { ensureAlertLineRegistered } from "../extensions";
@@ -59,7 +59,8 @@ let alertCounter = 0;
  * longer drift apart or each spawn their own interval.
  */
 export function useAlerts(): UseAlertsReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("alerts", "chart", "period", "symbol");
+  const { dispatch } = useKlinechartsUIDispatch();
   const { alertTriggeredListenersRef } = useKlinechartsUIDispatch();
   const alerts = state.alerts;
 

@@ -18,11 +18,12 @@ function useBinanceTickers(tickers: string[]) {
   const key = tickers.join(",");
 
   useEffect(() => {
-    if (tickers.length === 0) return;
+    if (!key) return;
+    const symbols = key.split(",");
 
     // Debounce: wait a tick so batch addSymbol calls settle
     const timer = setTimeout(() => {
-      const streams = tickers
+      const streams = symbols
         .map((t) => `${t.toLowerCase()}@miniTicker`)
         .join("/");
       const ws = new WebSocket(
@@ -68,7 +69,7 @@ export function WatchlistPanel() {
     for (const ticker of DEFAULT_SYMBOLS) {
       addSymbol(ticker);
     }
-  }, []);
+  }, [addSymbol]);
 
   return (
     <div className="w-52 shrink-0 flex flex-col border-l bg-card text-card-foreground overflow-hidden">

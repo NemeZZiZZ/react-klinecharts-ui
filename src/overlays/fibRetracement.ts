@@ -1,4 +1,4 @@
-import type { OverlayTemplate } from "klinecharts";
+import type { OverlayTemplate, LineAttrs, TextAttrs } from "klinecharts";
 
 const fibRetracement: OverlayTemplate = {
   name: "fibRetracement",
@@ -6,10 +6,10 @@ const fibRetracement: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: ({ coordinates, bounding }: any) => {
+  createPointFigures: ({ coordinates, bounding }) => {
     if (coordinates.length > 1) {
-      const lines: any[] = [];
-      const texts: any[] = [];
+      const lines: LineAttrs[] = [];
+      const texts: TextAttrs[] = [];
       const x1 = coordinates[0].x;
       const x2 = bounding.width;
       const y1 = coordinates[0].y;

@@ -1,5 +1,8 @@
 import { useCallback } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import type { TerminalPeriod } from "../data/periods";
 
 export interface UsePeriodsReturn {
@@ -9,7 +12,8 @@ export interface UsePeriodsReturn {
 }
 
 export function usePeriods(): UsePeriodsReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("period", "periods");
+  const { dispatch } = useKlinechartsUIDispatch();
 
   const setPeriod = useCallback(
     (period: TerminalPeriod) => {

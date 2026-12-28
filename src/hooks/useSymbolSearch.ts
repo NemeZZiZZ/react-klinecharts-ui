@@ -1,5 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 import type { PartialSymbolInfo } from "../provider/types";
 
 export interface UseSymbolSearchReturn {
@@ -13,7 +16,8 @@ export interface UseSymbolSearchReturn {
 }
 
 export function useSymbolSearch(debounceMs = 300): UseSymbolSearchReturn {
-  const { state, dispatch, datafeed } = useKlinechartsUI();
+  const state = useKlinechartsUIState("symbol");
+  const { dispatch, datafeed } = useKlinechartsUIDispatch();
   const [query, setQueryState] = useState("");
   const [results, setResults] = useState<PartialSymbolInfo[]>([]);
   const [isSearching, setIsSearching] = useState(false);

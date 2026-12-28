@@ -30,7 +30,7 @@ describe("useSymbolSearch — datafeed swaps", () => {
       const [feed, setFeedState] = useState<Datafeed>(feed1);
       useEffect(() => {
         feedBox.setFeed = setFeedState;
-      });
+      }, []);
       return (
         <KlinechartsUIProvider datafeed={feed}>{children}</KlinechartsUIProvider>
       );

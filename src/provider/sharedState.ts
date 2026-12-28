@@ -4,9 +4,9 @@ import type { SharedState } from "./types";
  * A tiny external store shared by every hook instance of one provider.
  *
  * Used for state that is a property of the chart/provider rather than of a
- * single hook: `useKlinechartsUISettings` (settings) keeps it in the dispatch
- * context so two components using the hook read and write ONE value instead of
- * diverging copies that fight over the same storage key.
+ * single hook: the provider state itself, settings, layouts, the watchlist. Two
+ * components using the same hook read and write ONE value instead of diverging
+ * copies that fight over the same storage key.
  */
 export function createSharedState<T>(initial: T): SharedState<T> {
   let value = initial;

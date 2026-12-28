@@ -4,7 +4,7 @@ All notable changes to **react-klinecharts-ui** are documented in this file.
 
 ---
 
-## 3.0.0 — Unreleased
+## 3.0.0 — 2026-12-28
 
 Major release: the result of a full audit of the code base. Most of it is bug
 fixes; the version is major because alerts are now bound to a symbol, layout
@@ -84,7 +84,8 @@ functions report failed writes, and the minimum peer versions went up.
   bands and `TA.stdev` keep precision at high prices; `TA.rsi([])` returns `[]`;
   Ichimoku accepts a negative displacement; the RSI_TV fill lines up with the
   line; BOLL_TV, HMA, Ichimoku, SuperTrend, VWAP and Pivot Points use the symbol
-  precision; tooltip switches work; several `add*` calls in one tick all apply;
+  precision; the MACD_TV histogram uses all four colors instead of one; tooltip
+  switches work; several `add*` calls in one tick all apply;
   `yAxis` options besides `id` are applied; reordering keeps panes, their
   heights and collapsed state.
 - **Drawing:** redo keeps drawing ids; undo returns a drawing to its pane; brush
@@ -103,8 +104,20 @@ functions report failed writes, and the minimum peer versions went up.
   previous series; failed comparison loads are logged.
 - **Chart sync:** the crosshair disappears on sibling charts when the cursor
   leaves, and the blank space right of the last bar is mirrored.
+- **State:** an action dispatched from a child's mount effect is visible to
+  `getState()` and to the next action at once.
 - **Types:** refs in the dispatch context and `containerRef` are writable under
   `@types/react` 18.
+
+### Performance and internals
+
+- Library hooks re-render only when the state fields they read change.
+  `useKlinechartsUI()` still returns the whole state and re-renders on every
+  change.
+- Synced charts are updated once per animation frame, with the latest position,
+  instead of on every scroll, zoom and crosshair event.
+- The provider is split into one module per responsibility, and most `any` types
+  are replaced by `klinecharts` types. The public API is not affected.
 
 ### Docs, examples and CI
 

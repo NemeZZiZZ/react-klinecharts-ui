@@ -5,6 +5,7 @@ import type {
   Styles,
   SymbolInfo,
   KLineData,
+  Overlay,
   OverlayTemplate,
 } from "klinecharts";
 import type { TerminalPeriod } from "../data/periods";
@@ -209,7 +210,7 @@ export type KlinechartsUIAction =
   | { type: "SET_ALERTS"; alerts: Alert[] }
   // Granular alert actions. `SET_ALERTS` does a full replace, which loses
   // updates when two writers race (the hook mutators read `state.alerts` from
-  // a closure while the provider poller dispatches off `stateRef.current`).
+  // a closure while the provider poller dispatches off `getState()`).
   // These compose instead of clobbering, so concurrent add/trigger/remove
   // never revert each other.
   | { type: "ADD_ALERT"; alert: Alert }
@@ -324,6 +325,11 @@ export interface KlinechartsUIDispatchValue {
    * calls.
    */
   getState: () => KlinechartsUIState;
+  /**
+   * The provider state itself; `getState` reads it.
+   * @internal read it through `useKlinechartsUIState`.
+   */
+  stateStore: SharedState<KlinechartsUIState>;
   /** Ref populated by useUndoRedo; other hooks call it to record actions. */
   undoRedoListenerRef: MutableRefObject<UndoRedoListener | null>;
   /**
@@ -371,7 +377,7 @@ export interface KlinechartsUIDispatchValue {
    * removals made outside the hooks (klinecharts deletes a drawing on right
    * click) in the undo history. Stable.
    */
-  handleDrawingRemoved: (event: { overlay: unknown }) => void;
+  handleDrawingRemoved: (event: { overlay: Overlay }) => void;
   /**
    * Provider-owned list of saved layouts, shared by every `useLayoutManager`
    * instance (previously hook-local state: two instances hydrated two copies

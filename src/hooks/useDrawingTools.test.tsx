@@ -134,11 +134,8 @@ describe("useDrawingTools — per-drawing API", () => {
     const { result, chart } = renderHookWithProvider(() => useDrawingTools());
 
     // Создаём чужой overlay напрямую через mock chart (имитация orderLine).
-    // Приводим к any — MockChart.createOverlay это vitest Mock, но хук
-    // рассматривает его как метод Chart; в тестах нам нужен прямой вызов.
-    const chartAny = chart as any;
     act(() => {
-      chartAny.createOverlay({
+      chart.createOverlay({
         name: "orderLine",
         id: "foreign_1",
         groupId: "order_lines",
@@ -160,10 +157,10 @@ describe("useDrawingTools — per-drawing API", () => {
     expect(result.current.overlays[0].id).toBe(ourId);
 
     // removeDrawing(наш id) не должен трогать чужой.
-    const foreignBefore = chartAny.getOverlays({ groupId: "order_lines" });
+    const foreignBefore = chart.getOverlays({ groupId: "order_lines" });
     expect(foreignBefore).toHaveLength(1);
     act(() => result.current.removeDrawing(ourId));
-    const foreignAfter = chartAny.getOverlays({ groupId: "order_lines" });
+    const foreignAfter = chart.getOverlays({ groupId: "order_lines" });
     expect(foreignAfter).toHaveLength(1);
     expect(foreignAfter[0].id).toBe("foreign_1");
   });
@@ -172,9 +169,8 @@ describe("useDrawingTools — per-drawing API", () => {
     // klinecharts v10 игнорирует groupId при валидном id — регрессионный тест
     // на scoped-хелпер (utils/overlays).
     const { result, chart } = renderHookWithProvider(() => useDrawingTools());
-    const chartAny = chart as any;
     act(() => {
-      chartAny.createOverlay({
+      chart.createOverlay({
         name: "orderLine",
         id: "shared_id",
         groupId: "order_lines",
@@ -184,13 +180,13 @@ describe("useDrawingTools — per-drawing API", () => {
     });
 
     act(() => result.current.removeDrawing("shared_id"));
-    expect(chartAny.getOverlays({ id: "shared_id" })).toHaveLength(1);
+    expect(chart.getOverlays({ id: "shared_id" })).toHaveLength(1);
     expect(chart.removeOverlay).not.toHaveBeenCalled();
 
     act(() => result.current.setDrawingVisible("shared_id", false));
     act(() => result.current.setDrawingLocked("shared_id", true));
     expect(chart.overrideOverlay).not.toHaveBeenCalled();
-    const foreign = chartAny.getOverlays({ id: "shared_id" })[0];
+    const foreign = chart.getOverlays({ id: "shared_id" })[0];
     expect(foreign.visible).toBe(true);
     expect(foreign.groupId).toBe("order_lines");
   });
@@ -212,7 +208,7 @@ describe("useDrawingTools — per-drawing API", () => {
     expect(result.current.undoApi.canUndo).toBe(true);
 
     act(() => result.current.undoApi.undo());
-    const restored = (chart as any).getOverlays({ groupId: "drawing_tools" });
+    const restored = chart.getOverlays({ groupId: "drawing_tools" });
     expect(restored).toHaveLength(1);
     expect(restored[0].name).toBe("segment");
   });

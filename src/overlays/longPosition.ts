@@ -1,4 +1,4 @@
-import type { OverlayTemplate } from "klinecharts";
+import type { OverlayTemplate, OverlayFigure } from "klinecharts";
 
 const longPosition: OverlayTemplate = {
   name: "longPosition",
@@ -9,9 +9,9 @@ const longPosition: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: (params: any) => {
+  createPointFigures: (params) => {
     const { coordinates, overlay, yAxis, chart } = params;
-    const figures: any[] = [];
+    const figures: OverlayFigure[] = [];
     if (coordinates.length > 1 && yAxis) {
       const startX = coordinates[0].x;
       const endX = coordinates[1].x;

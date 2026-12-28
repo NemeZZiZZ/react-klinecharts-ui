@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import type { KLineData } from "klinecharts";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export type ExportFormat = "csv" | "json";
 
@@ -11,7 +12,7 @@ export interface UseDataExportReturn {
 }
 
 export function useDataExport(): UseDataExportReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "symbol");
 
   const exportAll = useCallback(
     (format: ExportFormat) => {
@@ -45,7 +46,7 @@ export function useDataExport(): UseDataExportReturn {
   return { exportAll, exportVisible };
 }
 
-function formatRow(bar: any): {
+function formatRow(bar: KLineData): {
   date: string;
   open: number;
   high: number;
@@ -63,7 +64,7 @@ function formatRow(bar: any): {
   };
 }
 
-function buildCsv(dataList: any[]): string {
+function buildCsv(dataList: KLineData[]): string {
   const header = "Date,Open,High,Low,Close,Volume\n";
   const rows = dataList.map((bar) => {
     const r = formatRow(bar);
@@ -72,12 +73,12 @@ function buildCsv(dataList: any[]): string {
   return header + rows.join("\n");
 }
 
-function buildJson(dataList: any[]): string {
+function buildJson(dataList: KLineData[]): string {
   return JSON.stringify(dataList.map(formatRow), null, 2);
 }
 
 function downloadData(
-  dataList: any[],
+  dataList: KLineData[],
   format: ExportFormat,
   ticker?: string
 ): void {

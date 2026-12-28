@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import type { ReplaySpeed } from "../provider/featureTypes";
 
@@ -71,7 +71,8 @@ export interface UseReplayReturn {
  */
 export function useReplay(options?: UseReplayOptions): UseReplayReturn {
   const maxBars = options?.maxBars;
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "replay");
+  const { dispatch } = useKlinechartsUIDispatch();
   const {
     replayIntervalRef,
     replaySavedDataRef,

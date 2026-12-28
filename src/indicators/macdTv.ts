@@ -1,6 +1,10 @@
 import type { IndicatorTemplate, KLineData, Indicator } from "klinecharts";
 import TA from "../utils/TA";
 
+interface MacdTvPoint {
+  histogram: number | null;
+}
+
 const macdTv: IndicatorTemplate = {
   name: "MACD_TV",
   shortName: "MACD (TV)",
@@ -11,9 +15,9 @@ const macdTv: IndicatorTemplate = {
       title: "Histogram: ",
       type: "bar",
       baseValue: 0,
-      styles: (data: any) => {
-        const current = data.current?.histogram ?? 0;
-        const pre = data.prev?.histogram ?? 0;
+      styles: ({ data }) => {
+        const current = (data.current as MacdTvPoint | null)?.histogram ?? 0;
+        const pre = (data.prev as MacdTvPoint | null)?.histogram ?? 0;
 
         const color =
           current > 0

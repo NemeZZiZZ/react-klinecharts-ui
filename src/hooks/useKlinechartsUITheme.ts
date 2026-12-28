@@ -1,5 +1,8 @@
 import { useCallback } from "react";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "../provider/ChartTerminalContext";
 
 export interface UseKlinechartsUIThemeReturn {
   theme: string;
@@ -8,7 +11,8 @@ export interface UseKlinechartsUIThemeReturn {
 }
 
 export function useKlinechartsUITheme(): UseKlinechartsUIThemeReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "theme");
+  const { dispatch } = useKlinechartsUIDispatch();
 
   const setTheme = useCallback(
     (theme: string) => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
+import type { Overlay } from "klinecharts";
+import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import {
   getOverlaysScoped,
   removeOverlayScoped,
@@ -46,7 +47,7 @@ export interface UseUndoRedoReturn {
  * provider and drive the owning instance.
  */
 export function useUndoRedo(): UseUndoRedoReturn {
-  const { dispatch } = useKlinechartsUI();
+  const { dispatch } = useKlinechartsUIDispatch();
   const {
     undoRedoListenerRef,
     undoRedoInstancesRef,
@@ -296,8 +297,8 @@ export function useUndoRedo(): UseUndoRedoReturn {
         case "overlays_removed": {
           // Remove all the restored overlays
           const { overlays } = action.data;
-          const snapshotOverlays = overlays.map((o: any) => {
-            const allOverlays = getOverlaysScoped<any>(state.chart!, {
+          const snapshotOverlays = overlays.map((o: { id: string }) => {
+            const allOverlays = getOverlaysScoped<Overlay>(state.chart!, {
               id: o.id,
               groupId: DRAWING_GROUP_ID,
             });

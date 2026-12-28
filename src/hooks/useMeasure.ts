@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { Chart } from "klinecharts";
+import type { Chart, Point } from "klinecharts";
 import {
-  useKlinechartsUI,
   useKlinechartsUIDispatch,
+  useKlinechartsUIState,
 } from "../provider/ChartTerminalContext";
 import { removeOverlayScoped } from "../utils/overlays";
 import type { MeasurePoint, MeasureResult } from "../provider/featureTypes";
@@ -47,7 +47,8 @@ const consumersByChart = new WeakMap<Chart, number>();
  * where each is mounted.
  */
 export function useMeasure(): UseMeasureReturn {
-  const { state, dispatch } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "measure");
+  const { dispatch } = useKlinechartsUIDispatch();
   const { getState } = useKlinechartsUIDispatch();
   const { isActive, fromPoint, result } = state.measure;
 
@@ -90,13 +91,13 @@ export function useMeasure(): UseMeasureReturn {
       groupId: "measure",
       styles: {
         line: {
-          style: "dashed" as any,
+          style: "dashed",
           color: "#FFD600",
           size: 1,
         },
       },
       lock: true,
-      onDrawEnd: (event: any) => {
+      onDrawEnd: (event) => {
         const overlay = event?.overlay;
         const points = overlay?.points;
         if (!points || points.length < 2) return;
@@ -107,7 +108,7 @@ export function useMeasure(): UseMeasureReturn {
         const dataList = chart.getDataList();
         if (!dataList || dataList.length === 0) return;
 
-        const makePoint = (p: any): MeasurePoint => {
+        const makePoint = (p: Partial<Point>): MeasurePoint => {
           const idx = Math.max(
             0,
             Math.min(p.dataIndex ?? 0, dataList.length - 1),

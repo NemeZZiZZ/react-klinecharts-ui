@@ -6,7 +6,7 @@ const parallelChannel: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: ({ coordinates }: any) => {
+  createPointFigures: ({ coordinates }) => {
     if (coordinates.length > 1) {
       const p1 = coordinates[0];
       const p2 = coordinates[1];

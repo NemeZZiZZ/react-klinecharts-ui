@@ -1,4 +1,4 @@
-import type { OverlayTemplate } from "klinecharts";
+import type { OverlayTemplate, LineAttrs, TextAttrs } from "klinecharts";
 
 const elliottWave: OverlayTemplate = {
   name: "elliottWave",
@@ -10,10 +10,10 @@ const elliottWave: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: ({ coordinates }: any) => {
+  createPointFigures: ({ coordinates }) => {
     if (coordinates.length > 1) {
-      const lines: any[] = [];
-      const texts: any[] = [];
+      const lines: LineAttrs[] = [];
+      const texts: TextAttrs[] = [];
       for (let i = 0; i < coordinates.length - 1; i++) {
         lines.push({
           coordinates: [coordinates[i], coordinates[i + 1]],

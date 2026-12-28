@@ -1,5 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useKlinechartsUI, useKlinechartsUIDispatch } from "./ChartTerminalContext";
+import {
+  useKlinechartsUIDispatch,
+  useKlinechartsUIState,
+} from "./ChartTerminalContext";
 import {
   buildStyles,
   overrideCandleAxis,
@@ -13,7 +16,8 @@ import type { SharedState } from "./types";
  * how many components call `useKlinechartsUISettings`, and also when none does.
  */
 export function SettingsOwner(): null {
-  const { state, onSettingsChange } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "theme");
+  const { onSettingsChange } = useKlinechartsUIDispatch();
   const { storage, settingsStore } = useKlinechartsUIDispatch();
   const store = settingsStore as unknown as SharedState<
     KlinechartsUISettingsState | null

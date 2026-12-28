@@ -308,3 +308,24 @@ describe("RSI_TV zones", () => {
     expect(moves[0]).toBe(105);
   });
 });
+
+describe("MACD_TV histogram colors", () => {
+  // klinecharts passes one params object: { data: { prev, current, next }, ... }.
+  const colorOf = (prev: number, current: number) => {
+    const styles = macdTv.figures![0].styles as unknown as (params: {
+      data: { prev: object; current: object };
+    }) => { color: string };
+    return styles({
+      data: { prev: { histogram: prev }, current: { histogram: current } },
+    }).color;
+  };
+
+  it("tells growing from fading bars on both sides of zero", () => {
+    expect([colorOf(1, 2), colorOf(2, 1), colorOf(-1, -2), colorOf(-2, -1)]).toEqual([
+      "#26A69A",
+      "#B2DFDB",
+      "#FF5252",
+      "#FFCDD2",
+    ]);
+  });
+});

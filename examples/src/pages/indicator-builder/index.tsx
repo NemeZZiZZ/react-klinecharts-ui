@@ -8,20 +8,6 @@ import { binanceDatafeed, defaultSymbol } from "../../datafeed";
 import { ChartView } from "../../components/ChartView";
 import { useSyncTheme } from "../../hooks/use-sync-theme";
 
-const SAMPLE_SCRIPT = `const period = 20;
-const dataList = kLineDataList.map(d => d.close);
-const result = [];
-for (let i = 0; i < dataList.length; i++) {
-  if (i < period - 1) {
-    result.push({ sma: NaN });
-  } else {
-    const slice = dataList.slice(i - period + 1, i + 1);
-    const avg = slice.reduce((a, b) => a + b, 0) / period;
-    result.push({ sma: avg });
-  }
-}
-return result;`;
-
 function IndicatorBuilderLayout() {
   const { theme } = useKlinechartsUITheme();
   useSyncTheme(theme);

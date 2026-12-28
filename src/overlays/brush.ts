@@ -63,9 +63,18 @@ function rdp(points: { x: number; y: number }[], epsilon: number) {
   return result;
 }
 
-registerFigure({
+interface BrushPathAttrs {
+  coordinates: { x: number; y: number }[];
+}
+
+interface BrushPathStyles {
+  color?: string;
+  size?: number;
+}
+
+registerFigure<BrushPathAttrs, BrushPathStyles>({
   name: "brush_path",
-  draw: (ctx: CanvasRenderingContext2D, attrs: any, styles: any) => {
+  draw: (ctx, attrs, styles) => {
     const { coordinates } = attrs;
     if (coordinates.length < 2) return;
 
@@ -99,11 +108,7 @@ registerFigure({
     ctx.stroke();
     ctx.restore();
   },
-  checkEventOn: (
-    coordinate: { x: number; y: number },
-    attrs: any,
-    styles: any,
-  ) => {
+  checkEventOn: (coordinate, attrs, styles) => {
     const { coordinates } = attrs;
     if (!coordinates || coordinates.length < 2) return false;
 
@@ -162,7 +167,7 @@ const brush: OverlayTemplate = {
   needDefaultPointFigure: false,
   needDefaultXAxisFigure: false,
   needDefaultYAxisFigure: false,
-  onDrawing: (params: any) => {
+  onDrawing: (params) => {
     const { overlay, x, y } = params;
     if (x === undefined || y === undefined) return true;
     if (overlay.currentStep !== 2) return true;
@@ -187,7 +192,7 @@ const brush: OverlayTemplate = {
     data.pixels.push({ x, y });
     return true;
   },
-  createPointFigures: ({ chart, overlay, xAxis, yAxis }: any) => {
+  createPointFigures: ({ chart, overlay, xAxis, yAxis }) => {
     const data = overlay.extendData as BrushData | undefined;
     if (!data || !xAxis || !yAxis) return [];
 

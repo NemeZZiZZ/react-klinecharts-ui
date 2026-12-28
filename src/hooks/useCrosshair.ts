@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Chart, Coordinate, KLineData, Point } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 /** klinecharts' main pane id (`PaneIdConstants.CANDLE`). */
 const CANDLE_PANE_ID = "candle_pane";
@@ -63,7 +63,7 @@ export interface UseCrosshairReturn {
 }
 
 export function useCrosshair(): UseCrosshairReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "period", "symbol");
   const chart = state.chart;
   const pricePrecision = state.symbol?.pricePrecision ?? 2;
   const series = [

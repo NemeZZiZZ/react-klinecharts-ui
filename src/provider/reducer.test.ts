@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { reducer } from "./ChartTerminalProvider";
+import { reducer } from "./reducer";
 import type { KlinechartsUIState, KlinechartsUIAction } from "./types";
 import type { Alert } from "./featureTypes";
 

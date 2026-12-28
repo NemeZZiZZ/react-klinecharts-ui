@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Chart, Coordinate, Point } from "klinecharts";
 import { useWorkspace } from "./WorkspaceContext";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export interface UseChartSyncOptions {
   /** This cell's id; must match a cell in the workspace state. */
@@ -80,7 +80,8 @@ function rightEdgeTimestamp(chart: Chart): number | null {
  * Mirroring uses only the PUBLIC klinecharts API (`executeAction`,
  * `convertFromPixel`/`convertToPixel`, `scrollToTimestamp`, `setBarSpace`), not
  * internal `_chartStore` fields, so it survives klinecharts version upgrades.
- * A re-entrancy guard (`broadcastingRef`) prevents feedback loops.
+ * A re-entrancy guard (`broadcastingRef`) prevents feedback loops. Siblings are
+ * updated at most once per animation frame.
  *
  * Both X-axis channels are mirrored through TIME, never through pixels or bar
  * indices: the source converts its pixel/data index to a timestamp and every
@@ -101,7 +102,7 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     state: workspaceState,
     dispatch: workspaceDispatch,
   } = useWorkspace();
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState("chart", "period", "symbol");
   const chart = state.chart;
 
   // Register/unregister this provider's chart instance with the workspace.
@@ -120,7 +121,6 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     if (!chart) return;
 
     const broadcast = (fn: (target: Chart) => void) => {
-      if (broadcastingRef.current) return;
       broadcastingRef.current = true;
       try {
         chartsRef.current.forEach((target, id) => {
@@ -137,6 +137,32 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
       }
     };
 
+    // The mouse produces several events per frame, and each one would make every
+    // sibling redraw. Keep only the latest of each kind and mirror them once
+    // per frame.
+    const pending: {
+      zoom?: boolean;
+      scroll?: boolean;
+      crosshair?: { x: number; paneId: string };
+    } = {};
+    let frame: number | null = null;
+    const flush = () => {
+      frame = null;
+      const { zoom, scroll, crosshair } = pending;
+      pending.zoom = pending.scroll = pending.crosshair = undefined;
+      // Zoom first: it moves the right edge that the scroll then aligns.
+      if (zoom) mirrorZoom();
+      if (scroll) mirrorScroll();
+      if (crosshair) mirrorCrosshair(crosshair.x, crosshair.paneId);
+    };
+    const schedule = (update: typeof pending) => {
+      // A sibling emits synchronously while being updated: that is an echo of
+      // our own change, so the guard has to be checked here, not in `flush`.
+      if (broadcastingRef.current) return;
+      Object.assign(pending, update);
+      frame ??= requestAnimationFrame(flush);
+    };
+
     // Crosshair syncs by TIME, not by pixel. Forwarding the raw crosshair
     // object would mirror a pixel offset: `setCrosshair` recomputes
     // dataIndex/kLineData/timestamp from `x` on the RECEIVING chart's scale,
@@ -150,7 +176,11 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
         | undefined;
       const x = crosshair?.x;
       if (typeof x !== "number" || !Number.isFinite(x)) return;
-      const paneId = crosshair?.paneId ?? CANDLE_PANE_ID;
+      schedule({
+        crosshair: { x, paneId: crosshair?.paneId ?? CANDLE_PANE_ID },
+      });
+    };
+    const mirrorCrosshair = (x: number, paneId: string) => {
       let timestamp: number | undefined;
       try {
         timestamp = crosshairTimestamp(chart, x, paneId) ?? undefined;
@@ -184,7 +214,9 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     };
 
     const onScroll = () => {
-      if (!sync.scroll) return;
+      if (sync.scroll) schedule({ scroll: true });
+    };
+    const mirrorScroll = () => {
       let timestamp: number | undefined;
       let blank = 0;
       try {
@@ -204,7 +236,9 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     };
 
     const onZoom = () => {
-      if (!sync.zoom) return;
+      if (sync.zoom) schedule({ zoom: true });
+    };
+    const mirrorZoom = () => {
       let bar = 0;
       try {
         bar = chart.getBarSpace().bar;
@@ -226,6 +260,7 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     const dom = chart.getDom() as HTMLElement | null;
     const onLeave = () => {
       if (!sync.crosshair) return;
+      pending.crosshair = undefined;
       broadcast((target) => {
         // No payload on purpose: klinecharts completes any object, even an
         // empty one, with the candle pane id and keeps the crosshair drawn.
@@ -236,6 +271,7 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     dom?.addEventListener("mouseleave", onLeave);
 
     return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
       chart.unsubscribeAction("onCrosshairChange", onCrosshairChange);
       chart.unsubscribeAction("onScroll", onScroll);
       chart.unsubscribeAction("onZoom", onZoom);

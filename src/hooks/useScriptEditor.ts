@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { registerIndicator } from "klinecharts";
 import { SCRIPT_INDICATOR_PREFIX } from "../provider/layouts";
 import type { Chart, KLineData } from "klinecharts";
-import { useKlinechartsUI } from "../provider/ChartTerminalContext";
+import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 import TA from "../utils/TA";
 
 const DEFAULT_SCRIPT = `// Custom Indicator — Pine Script Style
@@ -100,7 +100,11 @@ export interface UseScriptEditorReturn {
  * Must return an array of objects, one per candle. Each key = one chart series.
  */
 export function useScriptEditor(): UseScriptEditorReturn {
-  const { state } = useKlinechartsUI();
+  const state = useKlinechartsUIState(
+    "chart",
+    "mainIndicators",
+    "subIndicators",
+  );
 
   const [code, setCode] = useState(DEFAULT_SCRIPT);
   const [scriptName, setScriptName] = useState("");
@@ -163,7 +167,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
         .map((s) => parseFloat(s.trim()))
         .filter((n) => !isNaN(n));
 
-      const dataList = (chart as any).getDataList?.() ?? [];
+      const dataList = chart.getDataList?.() ?? [];
 
       // Compile the user script once. `calc` (registered below) re-executes
       // this compiled function against the live `dataList` on every chart data
@@ -227,7 +231,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
           (scriptName.trim() || `Script #${scriptCounter}`) +
           (placement === "main" ? " (Main)" : " (Sub)"),
         calcParams: parsedParams,
-        figures: figures as any,
+        figures,
         calc: (liveDataList: KLineData[]) =>
           compiledFn(...shadowValues, TA, liveDataList, parsedParams),
         extendData: {
@@ -246,7 +250,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
           prev.chart.removeIndicator({
             id: prev.id,
             name: prev.name,
-          } as any);
+          });
         } catch {
           // ignore
         }
@@ -277,8 +281,8 @@ export function useScriptEditor(): UseScriptEditorReturn {
       setStatus(
         `${title} applied to ${placement === "main" ? "Main Chart" : "Sub Pane"} — ${seriesKeys.length} series: ${seriesKeys.join(", ")}`,
       );
-    } catch (e: any) {
-      setError(e?.message ?? String(e));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setIsRunning(false);
     }
@@ -291,7 +295,7 @@ export function useScriptEditor(): UseScriptEditorReturn {
         prev.chart.removeIndicator({
           id: prev.id,
           name: prev.name,
-        } as any);
+        });
       } catch {
         // ignore
       }
