@@ -4,6 +4,47 @@ All notable changes to **react-klinecharts-ui** are documented in this file.
 
 ---
 
+## 2.4.1 — 2026-12-28
+
+Patch (dependency maintenance) release. No source code or public API changes;
+backs the klinecharts upstream release (`10.1.0` → `10.1.1`) and the matching
+`react-klinecharts` wrapper (`1.0.2` → `1.0.3`). Typecheck, lint, the full test
+suite (367 tests), the library build and the `docs` / `examples` builds pass
+against the bumped versions, and all seven routes of the built examples app
+were opened in a browser without a logged error. Backwards compatible.
+
+### Changed
+
+- **klinecharts `^10.1.0` → `^10.1.1`** (dev dependency). `10.1.1` leaves the
+  public type surface untouched — its published `index.d.ts` is byte-identical
+  to `10.1.0` — and ships two optimisations and six bug fixes: overlay figures
+  stop creating event handlers and merging styles inside the attribute loop;
+  `onVisibleRangeChange` is deduplicated and no longer allocates a new range
+  when the visible range is unchanged (upstream #913); `binarySearchNearest`
+  returns the right index for a target that does not exist; `formatBigNumber`
+  handles trillions and above; `formatPrecision` keeps an empty string empty
+  instead of turning it into `0.00`; the colour utilities recognise transparent
+  colours and 3-, 4- and 8-digit hex; indicator last-value labels honour
+  `lastValueMark.text.show`; arc hit testing no longer relies on the bounding
+  box of the end points alone. The library subscribes to no
+  `onVisibleRangeChange` action, so the deduplication changes nothing here.
+
+- **react-klinecharts `1.0.2` → `1.0.3`** (dev dependency, and the same pin in
+  the `docs` / `examples` workspace packages). `1.0.3` raises its `klinecharts`
+  dependency to `^10.1.1` — bumping both keeps a single `klinecharts@10.1.1`
+  copy in the dependency tree. Its state hooks (`useDataList`, `useBarSpace`,
+  `usePane`, `useYAxes`) stop treating `onVisibleRangeChange` as a generic
+  "something changed" signal, which the upstream deduplication would have
+  broken: they now re-read through an internal `<KLineChart>` signal,
+  `useDataList` returns a shallow copy that keeps its reference until a bar is
+  added or replaced, `usePane` returns cloned snapshots instead of the live
+  option objects, and `TypedActionCallback<T>` resolves to `unknown` for action
+  types a newer klinecharts adds before `ActionPayloadMap` knows them. The
+  library only renders `<KLineChart>` from this package; the examples use
+  `useKLineChart`, `useChartEvent` and `Widget` — none of the changed hooks are
+  used here. The peer ranges (`klinecharts >=10.0.0`,
+  `react-klinecharts >=1.0.0`) are unchanged.
+
 ## 2.4.0 — 2026-12-28
 
 Minor feature release. `useTimezone()` now reports each timezone's current UTC
