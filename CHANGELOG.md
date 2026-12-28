@@ -4,6 +4,29 @@ All notable changes to **react-klinecharts-ui** are documented in this file.
 
 ---
 
+## 2.4.0 — 2026-12-28
+
+Minor feature release. `useTimezone()` now reports each timezone's current UTC
+offset, and the TimezoneDialog example shows it. Typecheck, lint, the full test
+suite (367 tests), and the build pass. Additive and backwards compatible.
+
+### Added
+
+- **`TimezoneItem.offset: string`** on every entry of
+  `useTimezone().timezones` — the zone's UTC offset at the moment the provider
+  mounts, formatted as `UTC+2`, `UTC-8`, `UTC+5:30` or `UTC+0`. It is derived
+  through `Intl` from the zone's own DST rules rather than a hardcoded table
+  (the idea behind #2 / #3), so `Europe/Berlin` reads `UTC+1` in winter and
+  `UTC+2` in summer and `Asia/Almaty` reads `UTC+5` per its 2024 rule change.
+  The list stays referentially stable between renders; the offset is a label
+  resolved once per mount and is not refreshed when a DST transition passes in
+  a long-lived session.
+
+### Changed
+
+- **TimezoneDialog example** shows each zone's offset next to its key, and the
+  search box matches it too (`"UTC-8"`, `"+5"`, …).
+
 ## 2.3.1 — 2026-10-17
 
 Patch (dependency maintenance) release. No source code or public API changes;

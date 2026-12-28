@@ -27,7 +27,8 @@ export function TimezoneDialog({ open, onOpenChange }: TimezoneDialogProps) {
     return timezones.filter(
       (tz) =>
         tz.key.toLowerCase().includes(query) ||
-        tz.localeKey.toLowerCase().includes(query)
+        tz.localeKey.toLowerCase().includes(query) ||
+        tz.offset.toLowerCase().includes(query)
     );
   }, [timezones, searchQuery]);
 
@@ -73,10 +74,19 @@ export function TimezoneDialog({ open, onOpenChange }: TimezoneDialogProps) {
                     activeTimezone === tz.key && "bg-accent/50"
                   )}
                 >
-                  <span>{tz.key}</span>
-                  {activeTimezone === tz.key && (
-                    <Check className="size-4 text-primary" />
-                  )}
+                  <span className="truncate">{tz.key}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {tz.offset}
+                    </span>
+                    {/* Always rendered so the offset does not shift when the row becomes active */}
+                    <Check
+                      className={cn(
+                        "size-4 text-primary",
+                        activeTimezone !== tz.key && "invisible"
+                      )}
+                    />
+                  </span>
                 </button>
               ))}
             </div>

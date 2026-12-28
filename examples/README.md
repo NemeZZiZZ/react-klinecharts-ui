@@ -471,7 +471,7 @@ Timezone picker with a searchable, scrollable list.
 const { timezones, activeTimezone, setTimezone } = useTimezone();
 ```
 
-**Search:** local filter by `tz.key.toLowerCase().includes(query)`. The active timezone is highlighted. Selecting a timezone calls `setTimezone(tz.key)` → `chart.setTimezone(timezone)` + `dispatch(SET_TIMEZONE)`.
+**Search:** local filter matching `tz.key`, `tz.localeKey` or `tz.offset` via `toLowerCase().includes(query)`. Each row shows the zone's current `tz.offset` (e.g. `UTC+2`) on the right. The active timezone is highlighted. Selecting a timezone calls `setTimezone(tz.key)` → `chart.setTimezone(timezone)` + `dispatch(SET_TIMEZONE)`.
 
 ---
 

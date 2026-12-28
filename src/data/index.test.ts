@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_PERIODS, type TerminalPeriod } from "./periods";
-import { TIMEZONES } from "./timezones";
+import { TIMEZONES, getTimezoneOffset } from "./timezones";
 import {
   DRAWING_CATEGORIES,
   type MagnetMode,
@@ -71,6 +71,42 @@ describe("TIMEZONES", () => {
     const keys = TIMEZONES.map((t) => t.key);
     expect(keys).toContain("Etc/UTC");
     expect(keys).toContain("Europe/London");
+  });
+});
+
+describe("getTimezoneOffset", () => {
+  it("formats whole-hour offsets as UTC±H, with UTC+0 for zero", () => {
+    const at = new Date("2026-06-15T12:00:00Z");
+    expect(getTimezoneOffset("Etc/UTC", at)).toBe("UTC+0");
+    expect(getTimezoneOffset("Asia/Tokyo", at)).toBe("UTC+9");
+    expect(getTimezoneOffset("America/Chicago", at)).toBe("UTC-5");
+  });
+
+  it("follows the zone's DST rules instead of a fixed table", () => {
+    const winter = new Date("2026-01-15T12:00:00Z");
+    const summer = new Date("2026-07-15T12:00:00Z");
+    expect(getTimezoneOffset("Europe/Berlin", winter)).toBe("UTC+1");
+    expect(getTimezoneOffset("Europe/Berlin", summer)).toBe("UTC+2");
+    expect(getTimezoneOffset("Australia/Sydney", winter)).toBe("UTC+11");
+    expect(getTimezoneOffset("Australia/Sydney", summer)).toBe("UTC+10");
+  });
+
+  it("keeps non-hour offsets", () => {
+    const at = new Date("2026-06-15T12:00:00Z");
+    expect(getTimezoneOffset("Asia/Kolkata", at)).toBe("UTC+5:30");
+    expect(getTimezoneOffset("Asia/Kathmandu", at)).toBe("UTC+5:45");
+  });
+
+  it("defaults to the current instant", () => {
+    expect(getTimezoneOffset("Etc/UTC")).toBe("UTC+0");
+  });
+
+  it("yields a well-formed offset for every entry in TIMEZONES", () => {
+    for (const tz of TIMEZONES) {
+      expect(
+        getTimezoneOffset(tz.key, new Date("2026-03-01T00:00:00Z"))
+      ).toMatch(/^UTC[+-]\d{1,2}(:\d{2})?$/);
+    }
   });
 });
 

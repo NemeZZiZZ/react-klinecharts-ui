@@ -1,10 +1,12 @@
 import { useCallback, useMemo } from "react";
 import { useKlinechartsUI } from "../provider/ChartTerminalContext";
-import { TIMEZONES } from "../data/timezones";
+import { getTimezoneOffset, TIMEZONES } from "../data/timezones";
 
 export interface TimezoneItem {
   key: string;
   localeKey: string;
+  /** Current UTC offset of the zone, e.g. `UTC+2`, `UTC-8` or `UTC+5:30`. */
+  offset: string;
 }
 
 export interface UseTimezoneReturn {
@@ -21,6 +23,7 @@ export function useTimezone(): UseTimezoneReturn {
       TIMEZONES.map((tz) => ({
         key: tz.key,
         localeKey: tz.localeKey,
+        offset: getTimezoneOffset(tz.key),
       })),
     []
   );

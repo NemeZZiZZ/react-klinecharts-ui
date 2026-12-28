@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { usePeriods } from "./usePeriods";
@@ -42,6 +42,33 @@ describe("useTimezone", () => {
     // chart.setTimezone may or may not be recorded depending on chart type;
     // here we assert the store reflects the change either way.
     expect(result.current.activeTimezone).toBe("Europe/Berlin");
+  });
+
+  it("each timezone carries a UTC offset computed for the current instant (DST-aware)", () => {
+    const offsetOf = (
+      result: { current: ReturnType<typeof useTimezone> },
+      key: string
+    ) => result.current.timezones.find((tz) => tz.key === key)?.offset;
+
+    vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
+    const { result: summer } = renderHookWithProvider(() => useTimezone());
+    expect(offsetOf(summer, "Etc/UTC")).toBe("UTC+0");
+    expect(offsetOf(summer, "Europe/Berlin")).toBe("UTC+2");
+    expect(offsetOf(summer, "America/Los_Angeles")).toBe("UTC-7");
+    expect(offsetOf(summer, "Asia/Almaty")).toBe("UTC+5");
+
+    vi.setSystemTime(new Date("2026-01-15T12:00:00Z"));
+    const { result: winter } = renderHookWithProvider(() => useTimezone());
+    expect(offsetOf(winter, "Europe/Berlin")).toBe("UTC+1");
+    expect(offsetOf(winter, "America/Los_Angeles")).toBe("UTC-8");
+    vi.useRealTimers();
+  });
+
+  it("keeps the timezones list referentially stable across renders", () => {
+    const { result, rerender } = renderHookWithProvider(() => useTimezone());
+    const first = result.current.timezones;
+    rerender();
+    expect(result.current.timezones).toBe(first);
   });
 });
 
