@@ -25,6 +25,13 @@ export interface UseAlertsReturn {
     /** Alert target: price (default) or an indicator figure value. */
     target?: AlertTarget,
   ) => string;
+  /**
+   * Bind an existing alert to the open symbol (and period, for an indicator
+   * alert) and arm it from now on. Meant for alerts stored before 3.0, which
+   * carry no symbol and stay silent until assigned. Returns false when the
+   * alert does not exist or no symbol is open.
+   */
+  assignAlert: (id: string) => boolean;
   removeAlert: (id: string) => void;
   clearAlerts: () => void;
   /**
@@ -55,6 +62,9 @@ export function useAlerts(): UseAlertsReturn {
   const { state, dispatch } = useKlinechartsUI();
   const { alertTriggeredListenersRef } = useKlinechartsUIDispatch();
   const alerts = state.alerts;
+
+  const symbol = state.symbol?.ticker ?? state.chart?.getSymbol()?.ticker;
+  const period = state.period?.label;
 
   const addAlert = useCallback(
     (
@@ -89,9 +99,10 @@ export function useAlerts(): UseAlertsReturn {
         // opened before this moment (see Alert.createdAt).
         createdAt: Date.now(),
         extendData: resolvedExtendData,
+        ...(symbol ? { symbol } : {}),
         // Persist the target only when it's an indicator alert; omit for the
         // default price target so existing serialized alerts stay compatible.
-        ...(target && target.type === "indicator" ? { target } : {}),
+        ...(target && target.type === "indicator" ? { target, period } : {}),
       };
 
       // Use the granular ADD_ALERT action (not SET_ALERTS) so this append
@@ -99,7 +110,7 @@ export function useAlerts(): UseAlertsReturn {
       // of overwriting the list and reverting `triggered: true` flags.
       dispatch({ type: "ADD_ALERT", alert });
 
-      if (state.chart) {
+      if (state.chart && symbol) {
         // Make sure the alertLine template is registered even when the
         // provider skipped automatic extension registration.
         ensureAlertLineRegistered();
@@ -115,7 +126,26 @@ export function useAlerts(): UseAlertsReturn {
 
       return id;
     },
-    [state.chart, dispatch],
+    [state.chart, symbol, period, dispatch],
+  );
+
+  const assignAlert = useCallback(
+    (id: string): boolean => {
+      const alert = alerts.find((a) => a.id === id);
+      if (!alert || !symbol) return false;
+      // The provider draws the line once the alert belongs to the open symbol.
+      dispatch({
+        type: "ASSIGN_ALERT",
+        id,
+        binding: {
+          symbol,
+          createdAt: Date.now(),
+          ...(alert.target?.type === "indicator" ? { period } : {}),
+        },
+      });
+      return true;
+    },
+    [alerts, symbol, period, dispatch],
   );
 
   const removeAlert = useCallback(
@@ -153,6 +183,7 @@ export function useAlerts(): UseAlertsReturn {
   return {
     alerts,
     addAlert,
+    assignAlert,
     removeAlert,
     clearAlerts,
     onAlertTriggered,

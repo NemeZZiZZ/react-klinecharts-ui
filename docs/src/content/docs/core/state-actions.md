@@ -49,7 +49,9 @@ type KlinechartsUIAction =
   | { type: "SET_SUB_INDICATORS"; indicators: Record<string, string> }
   | { type: "SET_INDICATOR_AXES"; axes: Record<string, string> }
   | { type: "SET_INDICATOR_VISIBILITY"; visibility: Record<string, boolean> }
+  | { type: "SET_INDICATOR_PARAMS"; id: string; params?: number[] }
   | { type: "SET_ALERTS"; alerts: Alert[] }
+  | { type: "ASSIGN_ALERT"; id: string; binding: Pick<Alert, "symbol" | "period" | "createdAt"> }
   | { type: "SET_MEASURE"; measure: Partial<MeasureState> }
   | { type: "SET_REPLAY"; replay: Partial<ReplayState> }
   | { type: "SET_STYLES"; styles: DeepPartial<Styles> | undefined }

@@ -47,6 +47,7 @@ import {
   type LayoutEntry,
 } from "./layouts";
 import type { Alert } from "./featureTypes";
+import { checkAlert, isAlertInContext, type AlertCheckpoint } from "./alerts";
 import {
   applyWatchlistTick,
   blankWatchlistItem,
@@ -146,6 +147,13 @@ export function reducer(
       };
     case "CLEAR_ALERTS":
       return { ...state, alerts: [] };
+    case "ASSIGN_ALERT":
+      return {
+        ...state,
+        alerts: state.alerts.map((a) =>
+          a.id === action.id ? { ...a, ...action.binding } : a,
+        ),
+      };
     case "MARK_ALERT_TRIGGERED": {
       if (action.ids.length === 0) return state;
       const triggered = new Set(action.ids);
@@ -704,20 +712,26 @@ export function KlinechartsUIProvider({
     }
   }, [state.chart, state.styles]);
 
-  // Reconcile persisted alerts onto the chart. Alerts hydrate from storage
-  // into state, but their alertLine overlays are otherwise created only by
-  // useAlerts.addAlert — so after a reload (or a chart remount, or an addAlert
-  // call made before the chart existed) the alert list and the poller were
-  // live while no lines existed on the chart, and removeAlert's removeOverlay
-  // silently no-oped. Recreate missing lines whenever the chart instance or
-  // the alert list changes; incremental add/remove stays in useAlerts.
+  // Ticker the chart shows. The chart's own symbol covers consumers that set it
+  // directly instead of through the provider.
+  const alertSymbol = state.symbol?.ticker ?? state.chart?.getSymbol()?.ticker;
+  const alertPeriod = state.period?.label;
+
+  // Keep the alert lines on the chart equal to the alerts of the open symbol.
+  // Alerts hydrate from storage without lines, a chart remount drops them, and
+  // a symbol change makes the drawn ones foreign.
   useEffect(() => {
     const chart = state.chart;
     if (!chart) return;
-    const alerts = state.alerts;
-    if (alerts.length === 0) return;
+    const context = { symbol: alertSymbol, period: alertPeriod };
+    const visible = state.alerts.filter((a) => isAlertInContext(a, context));
+    const visibleIds = new Set(visible.map((a) => a.id));
+    for (const line of chart.getOverlays({ groupId: "price_alerts" })) {
+      if (!visibleIds.has(line.id)) chart.removeOverlay({ id: line.id });
+    }
+    if (visible.length === 0) return;
     ensureAlertLineRegistered();
-    for (const alert of alerts) {
+    for (const alert of visible) {
       // Guard against duplicates: addAlert already creates the overlay on the
       // happy path, and re-running this effect must not stack a second line.
       // Scoped lookup: a valid id ignores groupId in klinecharts v10.
@@ -732,39 +746,40 @@ export function KlinechartsUIProvider({
         lock: true,
       });
     }
-  }, [state.chart, state.alerts]);
+  }, [state.chart, state.alerts, alertSymbol, alertPeriod]);
 
-  // Provider-owned price-alert poller (single owner). Runs one 1s interval —
-  // only while there is a chart and at least one alert — reads the live alert
-  // list from stateRef, marks crossings triggered, and notifies the listener
-  // registered via useAlerts.onAlertTriggered. Replaces the per-hook interval
-  // so multiple useAlerts instances can no longer each spawn a poller.
+  // Provider-owned alert poller (single owner). Runs one 1s interval, only
+  // while there is a chart and at least one alert, so multiple useAlerts
+  // instances never spawn their own.
   const hasAlerts = state.alerts.length > 0;
+  const isReplaying = state.replay.isReplaying;
   useEffect(() => {
     const chart = state.chart;
-    if (!chart || !hasAlerts) return;
+    // Replayed bars are history: alerts neither fire nor observe them.
+    if (!chart || !hasAlerts || isReplaying) return;
 
-    // Per-alert previous value cache (alertId → last seen value), so indicator
-    // targets get their own crossing baseline (the price baseline only works
-    // for price targets). Seeded lazily — first observation never fires.
-    const prevValueByAlert = new Map<string, number>();
+    const checkpoints = new Map<string, AlertCheckpoint>();
+    const context = { symbol: alertSymbol, period: alertPeriod };
+    // After a symbol, period or replay change the chart keeps the previous bars
+    // until the reload settles. Later loads only prepend history.
+    let settled = false;
 
     const interval = setInterval(() => {
+      if (!settled) {
+        if (stateRef.current.isLoading) return;
+        settled = true;
+      }
+      // Set before the state commits when a replay starts.
+      if (replayActiveRef.current) return;
       const dataList = chart.getDataList();
       if (!dataList || dataList.length === 0) return;
-      const lastIdx = dataList.length - 1;
 
-      // Cache indicator results keyed by indicatorId so multiple alerts on the
-      // same indicator don't re-query the chart.
-      const indicatorCache = new Map<string, number | null>();
-
-      const readIndicatorValue = (
-        indicatorId: string,
-        figureKey: string,
-      ): number | null => {
-        const cacheKey = `${indicatorId}:${figureKey}`;
-        if (indicatorCache.has(cacheKey)) return indicatorCache.get(cacheKey)!;
-        let value: number | null = null;
+      // Several alerts may watch the same indicator; query the chart once.
+      const resultCache = new Map<string, unknown[]>();
+      const readResult = (indicatorId: string): unknown[] => {
+        const cached = resultCache.get(indicatorId);
+        if (cached) return cached;
+        let result: unknown[] = [];
         try {
           let indicators = chart.getIndicators({ id: indicatorId });
           if (!indicators || indicators.length === 0) {
@@ -774,119 +789,65 @@ export function KlinechartsUIProvider({
             // valid id — an alert on "RSI" would otherwise sit armed forever.
             indicators = chart.getIndicators({ name: indicatorId });
           }
-          const ind = indicators?.[0];
-          const result = ind?.result;
-          const last = Array.isArray(result) ? result[lastIdx] : null;
-          if (last && typeof last === "object") {
-            const v = (last as Record<string, unknown>)[figureKey];
-            value = typeof v === "number" ? v : null;
-          }
+          const raw = indicators?.[0]?.result;
+          if (Array.isArray(raw)) result = raw;
         } catch {
-          value = null;
+          // Unreadable indicator: same as one without values.
         }
-        indicatorCache.set(cacheKey, value);
-        return value;
+        resultCache.set(indicatorId, result);
+        return result;
       };
 
-      const alerts = stateRef.current.alerts;
-      const triggeredIds: string[] = [];
-      for (const alert of alerts) {
-        if (alert.triggered) continue;
-
-        const target = alert.target ?? { type: "price" } as const;
-        let currentValue: number | null;
-        // Range of the last bar. Only price targets have one: a 1s sample of
-        // the last close misses a crossing that happened *inside* the bar (the
-        // wick touched the level and came back between two ticks), so the
-        // high/low of the forming bar is used as a second, wider signal.
-        let barLow: number | null = null;
-        let barHigh: number | null = null;
-        if (target.type === "indicator") {
-          currentValue = readIndicatorValue(target.indicatorId, target.figureKey);
-        } else {
-          const bar = dataList[lastIdx];
-          currentValue = bar.close;
-          barLow = bar.low;
-          barHigh = bar.high;
-        }
-        if (currentValue === null || !Number.isFinite(currentValue)) continue;
-
-        const prevValue = prevValueByAlert.get(alert.id) ?? null;
-        prevValueByAlert.set(alert.id, currentValue);
-
-        // A forming bar that OPENED before the alert was created carries
-        // pre-arming price action: its wick may have touched the level before
-        // the alert existed. For such a bar the baseline is the first observed
-        // price (≈ the price at arming time) and the whole-bar `touched`
-        // signal is suppressed — otherwise a mid-bar-created alert fires
-        // immediately for a crossing it never observed. Alerts without
-        // `createdAt` (hydrated from storage, or dispatched directly) are
-        // considered always-armed and keep the full wick detection.
-        const formingBar = dataList[lastIdx];
-        const barPredatesAlert =
-          alert.createdAt != null && formingBar.timestamp < alert.createdAt;
-
-        // Baseline = close of the PREVIOUS (already final) bar: the value the
-        // level had to be on the other side of for a crossing to count. Using
-        // the previous bar's close instead of the previous 1s sample keeps the
-        // baseline correct even when the poll interval is slower than the bar
-        // rate. On the very first bar there is no previous bar — fall back to
-        // the previous sample (and skip when it is not seeded yet).
-        const prevBar = lastIdx > 0 ? dataList[lastIdx - 1] : null;
-        const prevBarClose =
-          prevBar && typeof prevBar.close === "number" ? prevBar.close : null;
-        const baseline =
-          !barPredatesAlert && barLow !== null && barHigh !== null && prevBarClose !== null
-            ? prevBarClose
-            : prevValue;
-        if (baseline === null || !Number.isFinite(baseline)) continue;
-
-        // The level lies inside the last bar's range, i.e. it was touched at
-        // some point during the bar even though the close is back on the
-        // baseline side.
-        const touched =
-          !barPredatesAlert &&
-          barLow !== null &&
-          barHigh !== null &&
-          barLow <= alert.price &&
-          barHigh >= alert.price;
-
-        const crossedUp =
-          baseline < alert.price && (currentValue >= alert.price || touched);
-        const crossedDown =
-          baseline > alert.price && (currentValue <= alert.price || touched);
-        const shouldTrigger =
-          alert.condition === "crossing_up"
-            ? crossedUp
-            : alert.condition === "crossing_down"
-              ? crossedDown
-              : crossedUp || crossedDown;
-
-        if (shouldTrigger) {
-          triggeredIds.push(alert.id);
-          const fired = { ...alert, triggered: true };
-          alertTriggeredListenersRef.current.forEach((cb) => cb(fired));
-        }
+      const fired: Alert[] = [];
+      for (const alert of stateRef.current.alerts) {
+        if (alert.triggered || !isAlertInContext(alert, context)) continue;
+        const { target } = alert;
+        const { triggered, checkpoint } = checkAlert(
+          alert,
+          dataList,
+          checkpoints.get(alert.id),
+          (index) => {
+            if (target?.type !== "indicator") return null;
+            const row = readResult(target.indicatorId)[index];
+            if (!row || typeof row !== "object") return null;
+            const value = (row as Record<string, unknown>)[target.figureKey];
+            return typeof value === "number" ? value : null;
+          },
+        );
+        if (checkpoint) checkpoints.set(alert.id, checkpoint);
+        if (triggered) fired.push({ ...alert, triggered: true });
       }
+      if (fired.length === 0) return;
 
-      // Use the granular MARK_ALERT_TRIGGERED action (not SET_ALERTS) so a
-      // concurrent add/remove cannot revert the triggered flag: the reducer
-      // only flips `triggered` on the listed ids and leaves everything else.
-      if (triggeredIds.length > 0) {
-        enhancedDispatch({
-          type: "MARK_ALERT_TRIGGERED",
-          ids: triggeredIds,
-        });
+      // Marked before notifying, so a failing listener cannot make the alert
+      // fire again every second. MARK_ALERT_TRIGGERED (not SET_ALERTS) only
+      // flips the listed ids and composes with a concurrent add/remove.
+      enhancedDispatch({
+        type: "MARK_ALERT_TRIGGERED",
+        ids: fired.map((a) => a.id),
+      });
+      for (const alert of fired) {
+        for (const listener of [...alertTriggeredListenersRef.current]) {
+          try {
+            listener(alert);
+          } catch (error) {
+            console.error("onAlertTriggered listener failed:", error);
+          }
+        }
       }
     }, 1000);
 
     return () => clearInterval(interval);
-    // state.symbol/state.period are deps so the per-alert baseline Map is
-    // recreated when the underlying data is replaced: the KLineChart component
-    // is NOT remounted on a symbol/period change (it just reloads data), and
-    // keeping the old baseline would compare the new symbol's first close
-    // against the old symbol's last one — spurious crossings.
-  }, [state.chart, state.symbol, state.period, hasAlerts, enhancedDispatch]);
+    // The KLineChart component is not remounted when the data is replaced, so
+    // the context deps are what drops the checkpoints of the previous data.
+  }, [
+    state.chart,
+    alertSymbol,
+    alertPeriod,
+    hasAlerts,
+    isReplaying,
+    enhancedDispatch,
+  ]);
 
   // Auto-save flag for layouts, mirrored from the shared store so the sweep
   // below re-runs when any useLayoutManager instance toggles it.

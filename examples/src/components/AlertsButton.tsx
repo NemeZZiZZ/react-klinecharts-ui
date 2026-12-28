@@ -39,6 +39,7 @@ function playBeep() {
   gain.connect(ctx.destination);
   osc.frequency.value = 660;
   gain.gain.value = 0.3;
+  osc.onended = () => void ctx.close();
   osc.start();
   gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
   osc.stop(ctx.currentTime + 0.4);
@@ -53,8 +54,14 @@ function playBeep() {
  */
 export function AlertsButton() {
   const { state } = useKlinechartsUI();
-  const { alerts, addAlert, removeAlert, clearAlerts, onAlertTriggered } =
-    useAlerts();
+  const {
+    alerts,
+    addAlert,
+    assignAlert,
+    removeAlert,
+    clearAlerts,
+    onAlertTriggered,
+  } = useAlerts();
   const modal = useModalState();
 
   const [price, setPrice] = useState("");
@@ -63,7 +70,7 @@ export function AlertsButton() {
 
   // Notify on trigger: beep + browser notification (if permitted).
   useEffect(() => {
-    onAlertTriggered((alert: Alert) => {
+    return onAlertTriggered((alert: Alert) => {
       playBeep();
       const body =
         alert.message ||
@@ -204,6 +211,20 @@ export function AlertsButton() {
                         <span className="font-mono text-sm">
                           {alert.price.toLocaleString()}
                         </span>
+                        {alert.symbol ? (
+                          <span className="text-[10px] text-muted-foreground">
+                            {alert.symbol}
+                          </span>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() => assignAlert(alert.id)}
+                            title="This alert has no symbol and will not fire"
+                          >
+                            Use for {state.symbol?.ticker ?? "this chart"}
+                          </Button>
+                        )}
                         {alert.message && (
                           <span className="truncate text-xs text-muted-foreground">
                             {alert.message}

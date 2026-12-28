@@ -461,7 +461,9 @@ type KlinechartsUIAction =
   | { type: "SET_SUB_INDICATORS"; indicators: Record<string, string> }
   | { type: "SET_INDICATOR_AXES"; axes: Record<string, string> }
   | { type: "SET_INDICATOR_VISIBILITY"; visibility: Record<string, boolean> }
+  | { type: "SET_INDICATOR_PARAMS"; id: string; params?: number[] }
   | { type: "SET_ALERTS"; alerts: Alert[] }
+  | { type: "ASSIGN_ALERT"; id: string; binding: Pick<Alert, "symbol" | "period" | "createdAt"> }
   | { type: "SET_MEASURE"; measure: Partial<MeasureState> }
   | { type: "SET_REPLAY"; replay: Partial<ReplayState> }
   | { type: "SET_STYLES"; styles: DeepPartial<Styles> | undefined }
@@ -1456,7 +1458,9 @@ At higher speeds steps are grouped so the chart reloads at most 6 times per seco
 
 Client-side price alerts. Draws a **labelled** locked horizontal line (price tag on the Y-axis + a bell-marked caption above the line) on the chart for each alert and polls the latest candle once per second, firing a callback when the price crosses the alert level. Crossing detection uses the previous (final) bar's close as the baseline and counts the forming bar's `high`/`low` as touching the level, so a wick that pierces the level and comes back between two ticks still fires. This is the primary hook for reacting to price events — e.g. forwarding a buy/sell signal to your backend or triggering a push notification (see [Backend Signals & Notifications](#backend-signals--notifications)).
 
-> **Multi-instance safe.** The alert list lives in the shared store (`state.alerts`) and the crossing poller is owned by the provider (one poller, active only while alerts exist), so multiple `useAlerts()` instances share one list. Note: `onAlertTriggered` registers a **single** listener — the last registration wins.
+> **Multi-instance safe.** The alert list lives in the shared store (`state.alerts`) and the crossing poller is owned by the provider (one poller, active only while alerts exist), so multiple `useAlerts()` instances share one list. `onAlertTriggered` adds a listener and returns an unsubscribe function; every registered listener is called.
+
+> **Bound to a symbol.** An alert belongs to the symbol that was open when it was created, and an indicator alert also to its period. It is drawn and checked only while the chart shows that symbol (and period), and never during replay. Alerts stored by versions before 3.0 have no `symbol`: they stay in the list but do not fire until you call `assignAlert(id)`, which binds them to the symbol that is open now.
 
 > **No manual overlay registration.** The `alertLine` overlay template the hook draws with is registered automatically (both by `registerExtensions()` and lazily inside `useAlerts` before the first overlay is created) — you don't need to pass it through the provider's `overlays` prop.
 
@@ -1466,6 +1470,7 @@ import { useAlerts } from "react-klinecharts-ui";
 const {
   alerts,
   addAlert,
+  assignAlert,
   removeAlert,
   clearAlerts,
   onAlertTriggered,
@@ -1480,9 +1485,10 @@ addAlert(70000, "crossing_up", "Take profit", {
   showBell: true,
 });
 
-onAlertTriggered((alert) => {
+const off = onAlertTriggered((alert) => {
   console.log("Alert fired:", alert.message, alert.price);
 });
+// later: off();
 ```
 
 #### Return type: `UseAlertsReturn`
@@ -1490,10 +1496,11 @@ onAlertTriggered((alert) => {
 | Property | Type | Description |
 |----------|------|-------------|
 | `alerts` | `Alert[]` | Current alerts (active and triggered) |
-| `addAlert` | `(price: number, condition: AlertCondition, message?: string, extendData?: AlertLineExtendData) => string` | Create an alert at a price level; returns its id (returns `""` and creates nothing for a non-finite price). The optional `extendData` customizes the line/label look |
+| `addAlert` | `(price: number, condition: AlertCondition, message?: string, extendData?: AlertLineExtendData, target?: AlertTarget) => string` | Create an alert at a price level; returns its id (returns `""` and creates nothing for a non-finite price). The optional `extendData` customizes the line/label look, `target` watches an indicator figure instead of the price |
+| `assignAlert` | `(id: string) => boolean` | Bind an alert to the open symbol (and period, for an indicator target); `false` if the alert or the symbol is unknown |
 | `removeAlert` | `(id: string) => void` | Remove a single alert and its chart line |
 | `clearAlerts` | `() => void` | Remove all alerts |
-| `onAlertTriggered` | `(callback: (alert: Alert) => void) => void` | Register a callback fired once when an alert's condition is met |
+| `onAlertTriggered` | `(callback: (alert: Alert) => void) => () => void` | Add a listener called once when an alert's condition is met; returns an unsubscribe |
 
 #### Types
 
@@ -1506,8 +1513,14 @@ interface Alert {
   condition: AlertCondition;
   message?: string;
   triggered: boolean;
+  /** Ticker the alert belongs to. Without it the alert never fires. */
+  symbol?: string;
+  /** Period label; set for indicator targets only. */
+  period?: string;
   /** Visual style of the alert line; persisted so it survives undo/redo & layout presets. */
   extendData?: AlertLineExtendData;
+  target?: AlertTarget;
+  createdAt?: number;
 }
 
 interface AlertLineExtendData {

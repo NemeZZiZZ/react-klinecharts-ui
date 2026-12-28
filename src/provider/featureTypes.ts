@@ -42,6 +42,18 @@ export interface Alert {
   message?: string;
   triggered: boolean;
   /**
+   * Ticker the alert belongs to, set by `useAlerts.addAlert`. The alert is
+   * drawn and checked only while this symbol is open. Absent on alerts stored
+   * before 3.0: those stay in the list but never fire until
+   * `useAlerts.assignAlert` binds them.
+   */
+  symbol?: string;
+  /**
+   * Period label an `indicator` alert belongs to: the same indicator has other
+   * values on another period. Price alerts are period-independent.
+   */
+  period?: string;
+  /**
    * What the alert watches. Omit / `"price"` for the classic price-crossing
    * behaviour; use `"indicator"` for indicator-value crossing.
    */

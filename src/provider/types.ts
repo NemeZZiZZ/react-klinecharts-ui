@@ -205,6 +205,11 @@ export type KlinechartsUIAction =
   | { type: "REMOVE_ALERT"; id: string }
   | { type: "CLEAR_ALERTS" }
   | { type: "MARK_ALERT_TRIGGERED"; ids: string[] }
+  | {
+      type: "ASSIGN_ALERT";
+      id: string;
+      binding: Pick<Alert, "symbol" | "period" | "createdAt">;
+    }
   | { type: "SET_MEASURE"; measure: Partial<MeasureState> }
   | { type: "SET_REPLAY"; replay: Partial<ReplayState> }
   | { type: "SET_STYLES"; styles: DeepPartial<Styles> | undefined }
