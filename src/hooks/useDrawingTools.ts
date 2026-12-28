@@ -10,6 +10,9 @@ import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTer
 import { DRAWING_CATEGORIES, type MagnetMode } from "../data/drawings";
 import {
   DRAWING_GROUP_ID,
+  isFinishedDrawing,
+  snapshotDrawing,
+  withoutRemovalRecording,
   type DrawingOverlayInfo,
 } from "../provider/drawingOverlays";
 import type { SharedState } from "../provider/types";
@@ -92,12 +95,13 @@ export function useDrawingTools(): UseDrawingToolsReturn {
     drawingOverlaysStore,
     subscribeDrawingOverlays,
     refreshDrawingOverlays,
+    handleDrawingRemoved,
   } = useKlinechartsUIDispatch();
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [magnetMode, setMagnetModeState] = useState<MagnetMode>("normal");
   const [isLocked, setIsLocked] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
-  const [autoRetrigger, setAutoRetrigger] = useState(true);
+  const [autoRetrigger, setAutoRetriggerState] = useState(true);
 
   // Refs to capture latest state for the onDrawEnd closure. Mutating a ref
   // during render is not allowed by React 19, so the sync happens in a
@@ -177,7 +181,16 @@ export function useDrawingTools(): UseDrawingToolsReturn {
       autoRetriggerRafRef.current = null;
     }
   }, []);
-  useEffect(() => cancelAutoRetrigger, [cancelAutoRetrigger]);
+  // Also on a chart swap: the frame was queued for the previous chart.
+  useEffect(() => cancelAutoRetrigger, [state.chart, cancelAutoRetrigger]);
+
+  const setAutoRetrigger = useCallback(
+    (enabled: boolean) => {
+      setAutoRetriggerState(enabled);
+      if (!enabled) cancelAutoRetrigger();
+    },
+    [cancelAutoRetrigger],
+  );
 
   const createOverlayForTool = useCallback(
     (name: string) => {
@@ -193,25 +206,12 @@ export function useDrawingTools(): UseDrawingToolsReturn {
         lock: isLockedRef.current,
         visible: isVisibleRef.current,
         mode: mode as any,
+        onRemoved: handleDrawingRemoved,
         onDrawEnd: (event: any) => {
-          const o = event.overlay;
+          const { id, ...overlayData } = snapshotDrawing(event.overlay);
           undoRedoListenerRef.current?.({
             type: "overlay_added",
-            data: {
-              id: o.id,
-              overlayData: {
-                name: o.name,
-                points: o.points,
-                styles: o.styles,
-                extendData: o.extendData,
-                // lock/visible/mode ride along so undo/redo re-creates the
-                // overlay with the flags it had at draw time (a shape drawn
-                // while the tool was locked came back unlocked otherwise).
-                lock: o.lock,
-                visible: o.visible,
-                mode: o.mode,
-              },
-            },
+            data: { id, overlayData },
           });
           // Новый overlay уже добавлен в chart синхронно до onDrawEnd —
           // обновляем snapshot, чтобы потребитель увидел его сразу.
@@ -221,13 +221,21 @@ export function useDrawingTools(): UseDrawingToolsReturn {
             cancelAutoRetrigger();
             autoRetriggerRafRef.current = requestAnimationFrame(() => {
               autoRetriggerRafRef.current = null;
+              if (!autoRetriggerRef.current || activeToolRef.current !== name) {
+                return;
+              }
               createOverlayForToolRef.current(name);
             });
           }
         },
       });
     },
-    [state.chart, undoRedoListenerRef, cancelAutoRetrigger],
+    [
+      state.chart,
+      undoRedoListenerRef,
+      cancelAutoRetrigger,
+      handleDrawingRemoved,
+    ],
   );
 
   // Keep the indirection ref in sync in the commit phase (not during render).
@@ -237,10 +245,11 @@ export function useDrawingTools(): UseDrawingToolsReturn {
 
   const selectTool = useCallback(
     (name: string) => {
+      cancelAutoRetrigger();
       setActiveTool(name);
       createOverlayForTool(name);
     },
-    [createOverlayForTool],
+    [createOverlayForTool, cancelAutoRetrigger],
   );
 
   const clearActiveTool = useCallback(() => {
@@ -248,7 +257,17 @@ export function useDrawingTools(): UseDrawingToolsReturn {
     // Drop a queued auto-retrigger: it would start a new overlay for a tool
     // the user just deselected.
     cancelAutoRetrigger();
-  }, [cancelAutoRetrigger]);
+    // klinecharts keeps the drawing in progress alive: the next chart clicks
+    // would go on placing its points with no tool selected.
+    const chart = state.chart;
+    const unfinished = (
+      chart?.getOverlays({ groupId: DRAWING_GROUP_ID }) ?? []
+    ).filter((overlay) => !isFinishedDrawing(overlay));
+    for (const { id } of unfinished) {
+      removeOverlayScoped(chart!, { id, groupId: DRAWING_GROUP_ID });
+    }
+    if (unfinished.length > 0) refreshOverlaysRef.current();
+  }, [state.chart, cancelAutoRetrigger]);
 
   const setMagnetMode = useCallback(
     (mode: MagnetMode) => {
@@ -305,28 +324,22 @@ export function useDrawingTools(): UseDrawingToolsReturn {
 
   const removeAllDrawings = useCallback(() => {
     const overlays = state.chart?.getOverlays({ groupId: DRAWING_GROUP_ID });
-    if (overlays && overlays.length > 0) {
-      const snapshot = overlays.map((o: any) => ({
-        name: o.name,
-        id: o.id,
-        points: o.points,
-        styles: o.styles,
-        extendData: o.extendData,
-        // Same trio as in onDrawEnd — undo restores the drawings with their
-        // lock/visible/mode instead of silently resetting them.
-        lock: o.lock,
-        visible: o.visible,
-        mode: o.mode,
-      }));
+    const snapshot = (overlays ?? [])
+      .filter(isFinishedDrawing)
+      .map(snapshotDrawing);
+    if (snapshot.length > 0) {
       undoRedoListenerRef.current?.({
         type: "overlays_removed",
         data: { overlays: snapshot },
       });
     }
-    state.chart?.removeOverlay({ groupId: DRAWING_GROUP_ID });
+    withoutRemovalRecording(() =>
+      state.chart?.removeOverlay({ groupId: DRAWING_GROUP_ID }),
+    );
+    cancelAutoRetrigger();
     setActiveTool(null);
     refreshOverlaysRef.current();
-  }, [state.chart, undoRedoListenerRef]);
+  }, [state.chart, undoRedoListenerRef, cancelAutoRetrigger]);
 
   // ─── Per-drawing операции ──────────────────────────────────────────────
   //
@@ -352,25 +365,15 @@ export function useDrawingTools(): UseDrawingToolsReturn {
       // Record for undo — same payload shape as removeAllDrawings, single
       // entry. Before the fix only the bulk path was undoable, so a drawing
       // deleted via the list/Delete key was unrecoverable.
-      const o = target as any;
-      undoRedoListenerRef.current?.({
-        type: "overlays_removed",
-        data: {
-          overlays: [
-            {
-              name: o.name,
-              id: o.id,
-              points: o.points,
-              styles: o.styles,
-              extendData: o.extendData,
-              lock: o.lock,
-              visible: o.visible,
-              mode: o.mode,
-            },
-          ],
-        },
-      });
-      removeOverlayScoped(chart, { id, groupId: DRAWING_GROUP_ID });
+      if (isFinishedDrawing(target)) {
+        undoRedoListenerRef.current?.({
+          type: "overlays_removed",
+          data: { overlays: [snapshotDrawing(target)] },
+        });
+      }
+      withoutRemovalRecording(() =>
+        removeOverlayScoped(chart, { id, groupId: DRAWING_GROUP_ID }),
+      );
       refreshOverlaysRef.current();
     },
     [state.chart, undoRedoListenerRef],

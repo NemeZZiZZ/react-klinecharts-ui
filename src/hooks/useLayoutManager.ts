@@ -29,7 +29,10 @@ import {
   type ChartLayoutState,
   type LayoutEntry,
 } from "../provider/layouts";
-import { DRAWING_GROUP_ID } from "../provider/drawingOverlays";
+import {
+  DRAWING_GROUP_ID,
+  withoutRemovalRecording,
+} from "../provider/drawingOverlays";
 import type { SharedState } from "../provider/types";
 import type { OverlayMode } from "klinecharts";
 
@@ -69,8 +72,13 @@ export interface UseLayoutManagerReturn {
  */
 export function useLayoutManager(): UseLayoutManagerReturn {
   const { state, dispatch } = useKlinechartsUI();
-  const { storage, layoutStore, layoutAutoSaveStore, undoRedoStoreRef } =
-    useKlinechartsUIDispatch();
+  const {
+    storage,
+    layoutStore,
+    layoutAutoSaveStore,
+    undoRedoStoreRef,
+    handleDrawingRemoved,
+  } = useKlinechartsUIDispatch();
 
   // --- Storage backend ------------------------------------------------------
   // Adapter-backed when storage is configured; legacy raw localStorage
@@ -288,7 +296,9 @@ export function useLayoutManager(): UseLayoutManagerReturn {
       // matches EVERY overlay in klinecharts — it wiped alert lines
       // ("price_alerts" group) and order lines whose state lives elsewhere,
       // permanently breaking their line↔state pairing.
-      chart.removeOverlay({ groupId: DRAWING_GROUP_ID });
+      withoutRemovalRecording(() =>
+        chart.removeOverlay({ groupId: DRAWING_GROUP_ID }),
+      );
 
       // Clear existing indicators. Use the public `getIndicators()` API
       // (flat Indicator[]). The previous code relied on `getIndicatorByPaneId`,
@@ -419,6 +429,7 @@ export function useLayoutManager(): UseLayoutManagerReturn {
             // Restore into the drawing group so useDrawingTools (which lists
             // and removes by groupId) sees the restored overlays.
             groupId: DRAWING_GROUP_ID,
+            onRemoved: handleDrawingRemoved,
             // Persisted drawing flags (lock/visible/mode) — without them a
             // locked or hidden drawing reloaded unlocked and visible.
             ...(drawing.lock != null ? { lock: drawing.lock } : {}),
@@ -442,6 +453,7 @@ export function useLayoutManager(): UseLayoutManagerReturn {
       dispatch,
       readEntry,
       undoRedoStoreRef,
+      handleDrawingRemoved,
     ],
   );
 

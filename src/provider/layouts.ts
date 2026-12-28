@@ -1,5 +1,5 @@
 import type { Chart } from "klinecharts";
-import { DRAWING_GROUP_ID } from "./drawingOverlays";
+import { DRAWING_GROUP_ID, isFinishedDrawing } from "./drawingOverlays";
 import type { ResolvedStorage } from "../storage";
 import type { PartialSymbolInfo } from "./types";
 
@@ -287,9 +287,6 @@ export function generateLayoutId(): string {
   });
 }
 
-/** klinecharts' `currentStep` of a drawing that has all its points. */
-const OVERLAY_STEP_FINISHED = -1;
-
 export interface SerializeChartLayoutParams {
   chart: Chart | null;
   symbol: PartialSymbolInfo | null;
@@ -347,14 +344,7 @@ export function serializeChartLayout({
   const allOverlays = chart.getOverlays({ groupId: DRAWING_GROUP_ID });
   if (allOverlays) {
     for (const overlay of allOverlays) {
-      // getOverlays() also returns the drawing the user is still placing.
-      // Restored from its partial points it would count as finished.
-      if (
-        overlay.currentStep != null &&
-        overlay.currentStep !== OVERLAY_STEP_FINISHED
-      ) {
-        continue;
-      }
+      if (!isFinishedDrawing(overlay)) continue;
       drawings.push({
         name: overlay.name,
         points: overlay.points,

@@ -356,6 +356,12 @@ export interface KlinechartsUIDispatchValue {
   /** Re-read the overlays now (after a create/remove/override in any hook). */
   refreshDrawingOverlays: () => void;
   /**
+   * `onRemoved` handler for every drawing the package creates: records
+   * removals made outside the hooks (klinecharts deletes a drawing on right
+   * click) in the undo history. Stable.
+   */
+  handleDrawingRemoved: (event: { overlay: unknown }) => void;
+  /**
    * Provider-owned list of saved layouts, shared by every `useLayoutManager`
    * instance (previously hook-local state: two instances hydrated two copies
    * and each ran its own auto-save sweep over the same storage key).

@@ -827,7 +827,7 @@ const {
 | `autoRetrigger`          | `boolean`                        | Re-arm the tool after finishing a shape (default `true`) |
 | `overlays`               | `DrawingOverlayInfo[]`           | Reactive list of drawings in the `drawing_tools` group |
 | `selectTool(name)`       | —                                | Start drawing via `chart.createOverlay`                 |
-| `clearActiveTool()`      | —                                | Deselect tool (local state only)                        |
+| `clearActiveTool()`      | —                                | Deselect the tool and cancel an unfinished drawing      |
 | `setMagnetMode(mode)`    | —                                | Change magnet mode for all existing and future drawings |
 | `toggleLock()`           | —                                | Toggle lock on all drawings                             |
 | `toggleVisibility()`     | —                                | Show/hide all drawings                                  |

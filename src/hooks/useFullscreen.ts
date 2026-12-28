@@ -59,7 +59,10 @@ export function useFullscreen(): UseFullscreenReturn {
         document.fullscreenElement ??
         (document as Document & { webkitFullscreenElement?: Element })
           .webkitFullscreenElement;
-      setIsFullscreen(!!element);
+      // Another element (a video, a second chart) may be the one in fullscreen.
+      setIsFullscreen(
+        element != null && element === fullscreenContainerRef.current,
+      );
     };
     document.addEventListener("fullscreenchange", handler);
     document.addEventListener("webkitfullscreenchange", handler);
@@ -67,7 +70,7 @@ export function useFullscreen(): UseFullscreenReturn {
       document.removeEventListener("fullscreenchange", handler);
       document.removeEventListener("webkitfullscreenchange", handler);
     };
-  }, []);
+  }, [fullscreenContainerRef]);
 
   return {
     isFullscreen,

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { KlinechartsUIProvider } from "../provider/ChartTerminalProvider";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { fakeDatafeed } from "../../test/renderHook";
+import type { MockChart } from "../../test/mockChart";
 import { useDrawingTools, drawingLabel } from "./useDrawingTools";
 import { useUndoRedo } from "./useUndoRedo";
 
@@ -271,5 +272,160 @@ describe("useDrawingTools — общее состояние провайдера
       result.current.b.removeDrawing(id);
     });
     expect(result.current.a.overlays).toHaveLength(0);
+  });
+});
+
+describe("useDrawingTools — history covers every way a drawing goes away", () => {
+  const useBoth = () => ({ tools: useDrawingTools(), history: useUndoRedo() });
+
+  /** Draw one finished segment through the hook and return its id. */
+  function draw(
+    {
+      result,
+      chart,
+    }: { result: { current: ReturnType<typeof useBoth> }; chart: MockChart },
+    overrides: Record<string, unknown> = {},
+  ) {
+    act(() => result.current.tools.setAutoRetrigger(false));
+    act(() => result.current.tools.selectTool("segment"));
+    const id = chart.createOverlay.mock.results.at(-1)!.value as string;
+    chart.overrideOverlay({
+      id,
+      points: [{ timestamp: 1, value: 10 }],
+      paneId: "candle_pane",
+      ...overrides,
+    });
+    finishDrawing(chart, { id, name: "segment" });
+    return id;
+  }
+
+  it("records a drawing removed by the chart itself (right click)", () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view);
+
+    // klinecharts removes the figure directly, bypassing the hook.
+    act(() => view.chart.removeOverlay({ id }));
+    expect(view.chart.getOverlays({ id })).toHaveLength(0);
+
+    act(() => view.result.current.history.undo());
+    expect(view.chart.getOverlays({ id })).toHaveLength(1);
+  });
+
+  it("refreshes the drawing list after the chart removed a drawing", async () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view);
+    expect(view.result.current.tools.overlays).toHaveLength(1);
+
+    await act(async () => view.chart.removeOverlay({ id }));
+    expect(view.result.current.tools.overlays).toHaveLength(0);
+  });
+
+  it("records a removal made through the hook exactly once", () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view);
+
+    act(() => view.result.current.tools.removeDrawing(id));
+    act(() => view.result.current.history.undo());
+    expect(view.chart.getOverlays({ id })).toHaveLength(1);
+    // The next step back is the drawing itself, not a second removal.
+    act(() => view.result.current.history.undo());
+    expect(view.chart.getOverlays({ id })).toHaveLength(0);
+    expect(view.result.current.history.canUndo).toBe(false);
+  });
+
+  it("still records a right click on a drawing that undo brought back", () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view);
+    act(() => view.result.current.tools.removeDrawing(id));
+    act(() => view.result.current.history.undo());
+
+    act(() => view.chart.removeOverlay({ id }));
+    act(() => view.result.current.history.undo());
+    expect(view.chart.getOverlays({ id })).toHaveLength(1);
+  });
+
+  it("restores a drawing onto the pane it was drawn on", () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view, { paneId: "pane_rsi" });
+
+    act(() => view.result.current.tools.removeAllDrawings());
+    act(() => view.result.current.history.undo());
+    expect(view.chart.getOverlays({ id })[0]).toMatchObject({ paneId: "pane_rsi" });
+  });
+
+  it("does not record the unfinished drawing dropped by removeAllDrawings", () => {
+    const view = renderHookWithProvider(useBoth);
+    act(() => view.result.current.tools.selectTool("segment"));
+    const id = view.chart.createOverlay.mock.results.at(-1)!.value as string;
+    view.chart.overrideOverlay({ id, currentStep: 1 });
+
+    act(() => view.result.current.tools.removeAllDrawings());
+    expect(view.chart.getOverlays({ id })).toHaveLength(0);
+    expect(view.result.current.history.canUndo).toBe(false);
+  });
+
+  it("redo keeps the drawing's id, so a later redo of its removal finds it", () => {
+    const view = renderHookWithProvider(useBoth);
+    const id = draw(view);
+    act(() => view.result.current.tools.removeDrawing(id));
+    act(() => view.result.current.history.undo());
+    act(() => view.result.current.history.undo());
+
+    act(() => view.result.current.history.redo());
+    expect(view.chart.getOverlays({ id })).toHaveLength(1);
+    act(() => view.result.current.history.redo());
+    expect(view.chart.getOverlays({ groupId: "drawing_tools" })).toHaveLength(0);
+  });
+});
+
+describe("useDrawingTools — no ghost drawings", () => {
+  function drawWithRetrigger() {
+    const view = renderHookWithProvider(() => useDrawingTools());
+    act(() => view.result.current.selectTool("segment"));
+    const id = view.chart.createOverlay.mock.results[0].value as string;
+    finishDrawing(view.chart, { id, name: "segment" });
+    view.chart.createOverlay.mockClear();
+    return view;
+  }
+
+  it("clearActiveTool drops the drawing that was still in progress", () => {
+    const { result, chart } = renderHookWithProvider(() => useDrawingTools());
+    act(() => result.current.selectTool("segment"));
+    const id = chart.createOverlay.mock.results[0].value as string;
+    chart.overrideOverlay({ id, currentStep: 1 });
+
+    act(() => result.current.clearActiveTool());
+    expect(chart.getOverlays({ id })).toHaveLength(0);
+  });
+
+  it("clearActiveTool keeps finished drawings", () => {
+    const { result, chart } = renderHookWithProvider(() => useDrawingTools());
+    act(() => result.current.selectTool("segment"));
+    const id = chart.createOverlay.mock.results[0].value as string;
+    chart.overrideOverlay({ id, currentStep: -1 });
+
+    act(() => result.current.clearActiveTool());
+    expect(chart.getOverlays({ id })).toHaveLength(1);
+  });
+
+  it("removeAllDrawings cancels the queued re-trigger", () => {
+    const { result, chart } = drawWithRetrigger();
+    act(() => result.current.removeAllDrawings());
+    act(() => void vi.advanceTimersByTime(100));
+    expect(chart.createOverlay).not.toHaveBeenCalled();
+  });
+
+  it("turning auto-retrigger off cancels the queued re-trigger", () => {
+    const { result, chart } = drawWithRetrigger();
+    act(() => result.current.setAutoRetrigger(false));
+    act(() => void vi.advanceTimersByTime(100));
+    expect(chart.createOverlay).not.toHaveBeenCalled();
+  });
+
+  it("switching tools leaves only the new tool in progress", () => {
+    const { result, chart } = drawWithRetrigger();
+    act(() => result.current.selectTool("arrow"));
+    act(() => void vi.advanceTimersByTime(100));
+    expect(chart.createOverlay.mock.calls.map(([cfg]) => cfg.name)).toEqual(["arrow"]);
   });
 });

@@ -375,7 +375,11 @@ export function useCompare(): UseCompareReturn {
   // the comparisons would draw the old anchors over the new symbol's scale
   // (shared timestamps) or render silent nulls while the symbol stays listed
   // (non-overlapping ones). Drop them — re-adding re-anchors to the new
-  // series.
+  // series. Keyed by ticker/period value: a new object for the same symbol
+  // does not change the series.
+  const shownTicker = state.symbol?.ticker;
+  const shownSpan = state.period?.span;
+  const shownPeriodType = state.period?.type;
   useEffect(() => {
     if (indicatorsRef.current.size === 0 && pendingRef.current.size === 0)
       return;
@@ -391,7 +395,7 @@ export function useCompare(): UseCompareReturn {
     return () => {
       cancelled = true;
     };
-  }, [state.symbol, state.period, clearAll]);
+  }, [shownTicker, shownSpan, shownPeriodType, clearAll]);
 
   return { symbols, addSymbol, removeSymbol, toggleSymbol, clearAll };
 }

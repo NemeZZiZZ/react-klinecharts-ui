@@ -98,14 +98,20 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       return id;
     }),
     removeOverlay: vi.fn((filter: Record<string, unknown>) => {
+      // Like klinecharts, `onRemoved` fires for every removal, while the
+      // overlay is still listed.
+      const drop = (id: string, cfg: Record<string, unknown>) => {
+        (cfg.onRemoved as ((e: unknown) => void) | undefined)?.({ overlay: cfg });
+        overlays.delete(id);
+      };
       if (!filter || Object.keys(filter).length === 0) {
-        overlays.clear();
+        for (const [id, cfg] of overlays) drop(id, cfg);
         return;
       }
       for (const key of Object.keys(filter)) {
         // simplistic: drop overlays whose stored field matches the filter value
         for (const [id, cfg] of overlays) {
-          if (cfg[key] === filter[key]) overlays.delete(id);
+          if (cfg[key] === filter[key]) drop(id, cfg);
         }
       }
     }),

@@ -28,10 +28,20 @@ import {
 } from "klinecharts";
 import { resolveStorage, type ResolvedStorage, type StorageOptions } from "../storage";
 import { createUndoRedoStore } from "./undoRedoStore";
+import {
+  activateHotkeyTarget,
+  hotkeyLetter,
+  isHotkeyTarget,
+  registerHotkeyTarget,
+  type HotkeyTarget,
+} from "./hotkeyTarget";
 import { createSharedState } from "./sharedState";
 import {
   readDrawingOverlays,
   drawingOverlaysEqual,
+  isFinishedDrawing,
+  isRemovalRecordingPaused,
+  snapshotDrawing,
   type DrawingOverlayInfo,
 } from "./drawingOverlays";
 import {
@@ -502,6 +512,20 @@ export function KlinechartsUIProvider({
     // drawing changed.
     if (!drawingOverlaysEqual(prev, next)) drawingOverlaysStore.set(next);
   }, [drawingOverlaysStore]);
+
+  const handleDrawingRemoved = useCallback(
+    (event: { overlay: unknown }) => {
+      const overlay = event.overlay as { currentStep?: number };
+      if (isRemovalRecordingPaused() || !isFinishedDrawing(overlay)) return;
+      undoRedoListenerRef.current?.({
+        type: "overlays_removed",
+        data: { overlays: [snapshotDrawing(overlay)] },
+      });
+      // klinecharts calls this before the overlay leaves its list.
+      queueMicrotask(refreshDrawingOverlays);
+    },
+    [refreshDrawingOverlays],
+  );
 
   const stopDrawingPoll = useCallback(() => {
     if (drawingPollTimerRef.current !== null) {
@@ -1024,12 +1048,39 @@ export function KlinechartsUIProvider({
   // the top of the handler — N listeners doing one instance's worth of work,
   // and a single Ctrl+Z was one keystroke away from being applied twice if the
   // ownership guard ever slipped.
+  // With several charts on the page only the one last clicked or edited reacts.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const owner = undoRedoInstancesRef.current[0];
-      if (!owner) return;
+    const hotkeyTarget: HotkeyTarget = {
+      canHandle: () => undoRedoInstancesRef.current.length > 0,
+    };
+    const unregister = registerHotkeyTarget(hotkeyTarget);
 
+    const handlePointerDown = (e: PointerEvent) => {
+      const node = e.target as Node | null;
+      if (
+        fullscreenContainerRef.current?.contains(node) ||
+        stateRef.current.chart?.getDom()?.contains(node)
+      ) {
+        activateHotkeyTarget(hotkeyTarget);
+      }
+    };
+
+    // An emptied history (symbol change, layout load) is not a user edit.
+    const unsubscribe = undoRedoStore.subscribe(() => {
+      if (
+        undoRedoStore.getUndoStack().length > 0 ||
+        undoRedoStore.getRedoStack().length > 0
+      ) {
+        activateHotkeyTarget(hotkeyTarget);
+      }
+    });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (!e.ctrlKey && !e.metaKey) return;
+
+      const owner = undoRedoInstancesRef.current[0];
+      if (!owner || !isHotkeyTarget(hotkeyTarget)) return;
 
       // Don't hijack native text undo/redo: typing in a symbol search, layout
       // rename, indicator params or the script editor must keep the browser's
@@ -1044,18 +1095,26 @@ export function KlinechartsUIProvider({
         return;
       }
 
-      if (e.key === "z" && !e.shiftKey) {
+      const letter = hotkeyLetter(e);
+      if (letter === "z" && !e.shiftKey) {
         e.preventDefault();
         owner.undo();
-      } else if (e.key === "y" || (e.key === "z" && e.shiftKey)) {
+      } else if (letter === "y" || letter === "z") {
         e.preventDefault();
         owner.redo();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [undoRedoInstancesRef]);
+    // Capture: chart and overlay handlers may stop propagation.
+    window.addEventListener("pointerdown", handlePointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("pointerdown", handlePointerDown, true);
+      unsubscribe();
+      unregister();
+    };
+  }, [undoRedoInstancesRef, undoRedoStore]);
 
   // Invalidate undo/redo history once its targets are gone: recorded actions
   // carry overlay ids (and indicator pane ids) that only exist on the chart
@@ -1064,9 +1123,28 @@ export function KlinechartsUIProvider({
   // Owned by the provider: N useUndoRedo instances must clear the shared store
   // once, not once per instance (a mount-time clear in the hook would wipe the
   // history every time a modal with useUndoRedo() opens).
+  // Keyed by what the chart shows, not by object identity: re-selecting the
+  // same ticker or filling in its precision replaces the symbol object only.
+  const shownTicker = state.symbol?.ticker;
+  const shownSpan = state.period?.span;
+  const shownPeriodType = state.period?.type;
   useEffect(() => {
     undoRedoStore.clear();
-  }, [undoRedoStore, state.chart, state.symbol, state.period]);
+  }, [undoRedoStore, state.chart, shownTicker, shownSpan, shownPeriodType]);
+
+  // A captured screenshot depicts one chart/symbol/period. The chart is not
+  // remounted on symbol/period change, so the picture has to be dropped here;
+  // doing it in useScreenshot would wipe it whenever another consumer mounts.
+  useEffect(() => {
+    if (stateRef.current.screenshotUrl === null) return;
+    enhancedDispatch({ type: "SET_SCREENSHOT_URL", url: null });
+  }, [
+    enhancedDispatch,
+    state.chart,
+    shownTicker,
+    shownSpan,
+    shownPeriodType,
+  ]);
 
   // Provider owns the replay playback interval — clear it if the provider
   // unmounts (the hook no longer clears it on its own unmount, since the timer
@@ -1099,6 +1177,7 @@ export function KlinechartsUIProvider({
       drawingOverlaysStore,
       subscribeDrawingOverlays,
       refreshDrawingOverlays,
+      handleDrawingRemoved,
       layoutStore,
       layoutAutoSaveStore,
       watchlistStore,
@@ -1121,6 +1200,7 @@ export function KlinechartsUIProvider({
       drawingOverlaysStore,
       subscribeDrawingOverlays,
       refreshDrawingOverlays,
+      handleDrawingRemoved,
       layoutStore,
       layoutAutoSaveStore,
       watchlistStore,

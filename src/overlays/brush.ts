@@ -187,14 +187,6 @@ const brush: OverlayTemplate = {
     data.pixels.push({ x, y });
     return true;
   },
-  onDrawEnd: (params: any) => {
-    const { overlay } = params;
-    const data = overlay.extendData as BrushData | undefined;
-    if (data) {
-      data.isDirty = true;
-    }
-    return true;
-  },
   createPointFigures: ({ chart, overlay, xAxis, yAxis }: any) => {
     const data = overlay.extendData as BrushData | undefined;
     if (!data || !xAxis || !yAxis) return [];
@@ -227,6 +219,7 @@ const brush: OverlayTemplate = {
         });
       }
       data.pixels = [];
+      data.isDirty = true;
     }
 
     // Repair legacy strokes whose `timestamp` holds a bar INDEX (see
@@ -247,7 +240,9 @@ const brush: OverlayTemplate = {
 
     let { points } = data;
 
-    if (data.isDirty && points.length > 2) {
+    // Keyed on the overlay's own step, not on `onDrawEnd`: a handler passed to
+    // createOverlay (useDrawingTools does) replaces the template's one.
+    if (data.isDirty && overlay.currentStep === -1 && points.length > 2) {
       const pixelPoints = points.map((p) => ({
         x: toPixelX(p.timestamp),
         y: yAxis.convertToPixel(p.value),

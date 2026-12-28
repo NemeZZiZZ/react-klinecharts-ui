@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useKlinechartsUI } from "../provider/ChartTerminalContext";
@@ -52,5 +52,21 @@ describe("useScreenshot", () => {
     act(() => result.current.capture());
     act(() => result.current.clear());
     expect(result.current.screenshotUrl).toBeNull();
+  });
+
+  it("download right after capture saves the new picture", () => {
+    const { result } = renderHookWithProvider(() => useScreenshot());
+    const hrefs: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        hrefs.push(this.href);
+      });
+    act(() => {
+      result.current.capture();
+      result.current.download();
+    });
+    click.mockRestore();
+    expect(hrefs).toEqual(["data:image/jpeg;base64,"]);
   });
 });

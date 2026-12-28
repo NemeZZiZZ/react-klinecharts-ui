@@ -4,6 +4,11 @@ import {
   getOverlaysScoped,
   removeOverlayScoped,
 } from "../utils/overlays";
+import {
+  DRAWING_GROUP_ID,
+  snapshotDrawing,
+  withoutRemovalRecording,
+} from "../provider/drawingOverlays";
 import type {
   UndoRedoAction,
   UndoRedoInstance,
@@ -29,8 +34,6 @@ export interface UseUndoRedoReturn {
   clear: () => void;
 }
 
-const DRAWING_GROUP_ID = "drawing_tools";
-
 /**
  * Headless hook for undo/redo of drawing overlays and indicator toggles.
  *
@@ -44,8 +47,13 @@ const DRAWING_GROUP_ID = "drawing_tools";
  */
 export function useUndoRedo(): UseUndoRedoReturn {
   const { dispatch } = useKlinechartsUI();
-  const { undoRedoListenerRef, undoRedoInstancesRef, undoRedoStoreRef, getState } =
-    useKlinechartsUIDispatch();
+  const {
+    undoRedoListenerRef,
+    undoRedoInstancesRef,
+    undoRedoStoreRef,
+    getState,
+    handleDrawingRemoved,
+  } = useKlinechartsUIDispatch();
   const store = undoRedoStoreRef.current;
   const undoStack = useSyncExternalStore(
     store.subscribe,
@@ -94,7 +102,10 @@ export function useUndoRedo(): UseUndoRedoReturn {
           // klinecharts v10 ignores groupId when id is set, so a bare {id}
           // could delete a foreign overlay on an id collision.
           const { id, overlayData } = action.data;
-          removeOverlayScoped(state.chart, { id, groupId: DRAWING_GROUP_ID });
+          const { chart } = state;
+          withoutRemovalRecording(() =>
+            removeOverlayScoped(chart, { id, groupId: DRAWING_GROUP_ID }),
+          );
           store.appendRedo({
             type: "overlay_added",
             data: { id, overlayData },
@@ -114,6 +125,7 @@ export function useUndoRedo(): UseUndoRedoReturn {
             const newId = state.chart.createOverlay({
               ...overlay,
               groupId: DRAWING_GROUP_ID,
+              onRemoved: handleDrawingRemoved,
             });
             if (typeof newId === "string") {
               restored.push({ ...overlay, id: newId });
@@ -247,7 +259,7 @@ export function useUndoRedo(): UseUndoRedoReturn {
       store.endProcessing();
       store.notify();
     }
-  }, [getState, dispatch, store]);
+  }, [getState, dispatch, store, handleDrawingRemoved]);
 
   const redo = useCallback(() => {
     const state = getState();
@@ -263,16 +275,19 @@ export function useUndoRedo(): UseUndoRedoReturn {
     try {
       switch (action.type) {
         case "overlay_added": {
-          // Re-create the overlay
-          const { overlayData } = action.data;
+          // Re-create the overlay under its original id: later redo entries
+          // (its removal, for one) refer to it by that id.
+          const { id, overlayData } = action.data;
           const newId = state.chart.createOverlay({
             ...overlayData,
+            id,
             groupId: DRAWING_GROUP_ID,
+            onRemoved: handleDrawingRemoved,
           });
           store.appendUndo({
             type: "overlay_added",
             data: {
-              id: typeof newId === "string" ? newId : action.data.id,
+              id: typeof newId === "string" ? newId : id,
               overlayData,
             },
           });
@@ -287,28 +302,21 @@ export function useUndoRedo(): UseUndoRedoReturn {
               groupId: DRAWING_GROUP_ID,
             });
             const actual = allOverlays?.[0];
-            return actual
-              ? {
-                  name: actual.name,
-                  points: actual.points,
-                  styles: actual.styles,
-                  extendData: actual.extendData,
-                  // Re-snapshot the flags too, so a second undo/redo cycle does
-                  // not silently unlock/unhide the restored drawings.
-                  lock: actual.lock,
-                  visible: actual.visible,
-                  mode: actual.mode,
-                }
-              : o;
+            // Re-snapshot, so a second undo/redo cycle restores the drawings as
+            // they are now, not as they were when first removed.
+            return actual ? snapshotDrawing(actual) : o;
           });
           for (const overlay of overlays) {
             // Defense in depth: a payload entry without a valid id must never
             // reach removeOverlay — an empty filter matches every overlay.
             if (typeof (overlay as { id?: unknown }).id !== "string") continue;
-            removeOverlayScoped(state.chart, {
-              id: overlay.id,
-              groupId: DRAWING_GROUP_ID,
-            });
+            const { chart } = state;
+            withoutRemovalRecording(() =>
+              removeOverlayScoped(chart, {
+                id: overlay.id,
+                groupId: DRAWING_GROUP_ID,
+              }),
+            );
           }
           store.appendUndo({
             type: "overlays_removed",
@@ -435,7 +443,7 @@ export function useUndoRedo(): UseUndoRedoReturn {
       store.endProcessing();
       store.notify();
     }
-  }, [getState, dispatch, store]);
+  }, [getState, dispatch, store, handleDrawingRemoved]);
 
   // Stable per-instance handle in the provider's registry. Fields are kept
   // current on every render so the registry always calls fresh closures.
