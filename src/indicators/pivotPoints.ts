@@ -3,6 +3,7 @@ import type { IndicatorTemplate, KLineData } from "klinecharts";
 const pivotPoints: IndicatorTemplate = {
   name: "PivotPoints",
   shortName: "Pivot",
+  series: "price",
   calcParams: [],
   figures: [
     { key: "p", title: "P: ", type: "line" },

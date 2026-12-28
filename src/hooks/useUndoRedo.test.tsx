@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { useEffect, type MutableRefObject, type ReactNode } from "react";
 import { renderHookWithProvider } from "../../test/renderHook";
 import { useUndoRedo } from "./useUndoRedo";
+import { useIndicators } from "./useIndicators";
 import { KlinechartsUIProvider } from "../provider/ChartTerminalProvider";
 import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import type { UndoRedoListener } from "../provider/types";
@@ -241,5 +242,32 @@ describe("useUndoRedo", () => {
     });
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(true);
+  });
+});
+
+describe("useUndoRedo — several steps in one tick", () => {
+  it("undoes and redoes two indicator additions", () => {
+    const { result } = renderHookWithProvider(() => ({
+      history: useUndoRedo(),
+      indicators: useIndicators(),
+    }));
+    act(() => result.current.indicators.addMainIndicator("EMA"));
+    act(() => result.current.indicators.addMainIndicator("SMA"));
+
+    act(() => {
+      result.current.history.undo();
+      result.current.history.undo();
+    });
+    expect(result.current.indicators.activeMainIndicators).toEqual(["MA"]);
+
+    act(() => {
+      result.current.history.redo();
+      result.current.history.redo();
+    });
+    expect(result.current.indicators.activeMainIndicators).toEqual([
+      "MA",
+      "EMA",
+      "SMA",
+    ]);
   });
 });

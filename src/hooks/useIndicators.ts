@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import type { YAxisOverride } from "klinecharts";
+import type { Chart, YAxisOverride } from "klinecharts";
 import { useKlinechartsUI, useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import {
   MAIN_INDICATORS,
@@ -105,9 +105,24 @@ export interface UseIndicatorsReturn {
 
 const COLLAPSED_HEIGHT = 30;
 
+/**
+ * `createIndicator` only takes the axis id; position, reverse, etc. have to be
+ * applied to the axis it created.
+ */
+function applyYAxisOptions(
+  chart: Chart | null,
+  paneId: string,
+  yAxis: YAxisOverride | undefined,
+): void {
+  if (!chart || !paneId || !yAxis?.id || Object.keys(yAxis).length < 2) return;
+  chart.overrideYAxis({ ...yAxis, paneId } as Parameters<
+    Chart["overrideYAxis"]
+  >[0]);
+}
+
 export function useIndicators(): UseIndicatorsReturn {
   const { state, dispatch } = useKlinechartsUI();
-  const { undoRedoListenerRef } = useKlinechartsUIDispatch();
+  const { undoRedoListenerRef, getState } = useKlinechartsUIDispatch();
 
   // Collapsed panes (pane id -> height before collapsing) live in provider
   // state: a ref cannot drive a re-render, so `isSubIndicatorCollapsed` used
@@ -142,6 +157,7 @@ export function useIndicators(): UseIndicatorsReturn {
 
   const addMainIndicator = useCallback(
     (name: string, options?: AddIndicatorOptions) => {
+      const state = getState();
       if (state.mainIndicators.includes(name)) return;
       const yAxis = options?.yAxis;
       // klinecharts v10: createIndicator(value, isStack). paneId/yAxisId are now
@@ -156,6 +172,7 @@ export function useIndicators(): UseIndicatorsReturn {
         },
         true,
       );
+      applyYAxisOptions(state.chart, "candle_pane", yAxis);
       const newIndicators = [...state.mainIndicators, name];
       dispatch({ type: "SET_MAIN_INDICATORS", indicators: newIndicators });
       if (yAxis?.id) {
@@ -175,11 +192,12 @@ export function useIndicators(): UseIndicatorsReturn {
         },
       });
     },
-    [state.chart, state.mainIndicators, state.indicatorAxes, dispatch, undoRedoListenerRef],
+    [getState, dispatch, undoRedoListenerRef],
   );
 
   const removeMainIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       const id = `main_${name}`;
       const yAxisId = state.indicatorAxes[id];
       // Snapshot params/styles/visibility BEFORE removal so undo restores the
@@ -217,18 +235,12 @@ export function useIndicators(): UseIndicatorsReturn {
         },
       });
     },
-    [
-      state.chart,
-      state.mainIndicators,
-      state.indicatorAxes,
-      state.indicatorVisibility,
-      dispatch,
-      undoRedoListenerRef,
-    ],
+    [getState, dispatch, undoRedoListenerRef],
   );
 
   const addSubIndicator = useCallback(
     (name: string, options?: AddIndicatorOptions) => {
+      const state = getState();
       if (name in state.subIndicators) return;
       const id = `sub_${name}`;
       const yAxis = options?.yAxis;
@@ -239,6 +251,7 @@ export function useIndicators(): UseIndicatorsReturn {
         false,
       );
       const paneId = state.chart?.getIndicators({ id })?.[0]?.paneId ?? "";
+      applyYAxisOptions(state.chart, paneId, yAxis);
       const newIndicators = { ...state.subIndicators, [name]: paneId };
       dispatch({ type: "SET_SUB_INDICATORS", indicators: newIndicators });
       if (yAxis?.id) {
@@ -252,11 +265,12 @@ export function useIndicators(): UseIndicatorsReturn {
         data: { name, wasActive: false, isMain: false, paneId, yAxisId: yAxis?.id },
       });
     },
-    [state.chart, state.subIndicators, state.indicatorAxes, dispatch, undoRedoListenerRef],
+    [getState, dispatch, undoRedoListenerRef],
   );
 
   const removeSubIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       const id = `sub_${name}`;
       const paneId = state.subIndicators[name] ?? "";
       const yAxisId = state.indicatorAxes[id];
@@ -289,40 +303,36 @@ export function useIndicators(): UseIndicatorsReturn {
         data: { name, wasActive: true, isMain: false, paneId, yAxisId, ...snapshot },
       });
     },
-    [
-      state.chart,
-      state.subIndicators,
-      state.indicatorAxes,
-      state.indicatorVisibility,
-      dispatch,
-      undoRedoListenerRef,
-    ],
+    [getState, dispatch, undoRedoListenerRef],
   );
 
   const toggleMainIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       if (state.mainIndicators.includes(name)) {
         removeMainIndicator(name);
       } else {
         addMainIndicator(name);
       }
     },
-    [state.mainIndicators, addMainIndicator, removeMainIndicator],
+    [getState, addMainIndicator, removeMainIndicator],
   );
 
   const toggleSubIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       if (name in state.subIndicators) {
         removeSubIndicator(name);
       } else {
         addSubIndicator(name);
       }
     },
-    [state.subIndicators, addSubIndicator, removeSubIndicator],
+    [getState, addSubIndicator, removeSubIndicator],
   );
 
   const setIndicatorVisible = useCallback(
     (name: string, isMain: boolean, visible: boolean) => {
+      const state = getState();
       const id = isMain ? `main_${name}` : `sub_${name}`;
       state.chart?.overrideIndicator({ name, id, visible });
       // Mirror into provider state so `isIndicatorVisible` / the `visible`
@@ -333,7 +343,7 @@ export function useIndicators(): UseIndicatorsReturn {
       else nextVisibility[id] = false;
       dispatch({ type: "SET_INDICATOR_VISIBILITY", visibility: nextVisibility });
     },
-    [state.chart, state.indicatorVisibility, dispatch],
+    [getState, dispatch],
   );
 
   const isIndicatorVisible = useCallback(
@@ -348,11 +358,12 @@ export function useIndicators(): UseIndicatorsReturn {
     // with both main_MA and sub_MA active, editing either one's params
     // changed both.
     (name: string, paneId: string, params: number[]) => {
+      const state = getState();
       const id = paneId === "candle_pane" ? `main_${name}` : `sub_${name}`;
       state.chart?.overrideIndicator({ id, name, calcParams: params });
       dispatch({ type: "SET_INDICATOR_PARAMS", id, params });
     },
-    [state.chart, dispatch],
+    [getState, dispatch],
   );
 
   const getIndicatorParams = useCallback((name: string) => {
@@ -366,6 +377,7 @@ export function useIndicators(): UseIndicatorsReturn {
 
   const moveToMain = useCallback(
     (name: string) => {
+      const state = getState();
       if (!state.chart) return;
       const fromId = `sub_${name}`;
       const toId = `main_${name}`;
@@ -429,19 +441,12 @@ export function useIndicators(): UseIndicatorsReturn {
         });
       }
     },
-    [
-      state.indicatorParams,
-      state.chart,
-      state.mainIndicators,
-      state.subIndicators,
-      state.indicatorAxes,
-      state.indicatorVisibility,
-      dispatch,
-    ],
+    [getState, dispatch],
   );
 
   const moveToSub = useCallback(
     (name: string) => {
+      const state = getState();
       if (!state.chart) return;
       const fromId = `main_${name}`;
       const toId = `sub_${name}`;
@@ -495,15 +500,7 @@ export function useIndicators(): UseIndicatorsReturn {
         });
       }
     },
-    [
-      state.indicatorParams,
-      state.chart,
-      state.mainIndicators,
-      state.subIndicators,
-      state.indicatorAxes,
-      state.indicatorVisibility,
-      dispatch,
-    ],
+    [getState, dispatch],
   );
 
   const isMainIndicatorActive = useCallback(
@@ -518,6 +515,7 @@ export function useIndicators(): UseIndicatorsReturn {
 
   const collapseSubIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       const paneId = state.subIndicators[name];
       if (!state.chart || !paneId) return;
 
@@ -545,17 +543,12 @@ export function useIndicators(): UseIndicatorsReturn {
         visibility: { ...state.indicatorVisibility, [id]: false },
       });
     },
-    [
-      state.chart,
-      state.subIndicators,
-      state.indicatorVisibility,
-      state.collapsedPanes,
-      dispatch,
-    ],
+    [getState, dispatch],
   );
 
   const expandSubIndicator = useCallback(
     (name: string) => {
+      const state = getState();
       const paneId = state.subIndicators[name];
       if (!state.chart || !paneId) return;
 
@@ -576,13 +569,7 @@ export function useIndicators(): UseIndicatorsReturn {
       delete nextVisibility[id];
       dispatch({ type: "SET_INDICATOR_VISIBILITY", visibility: nextVisibility });
     },
-    [
-      state.chart,
-      state.subIndicators,
-      state.indicatorVisibility,
-      state.collapsedPanes,
-      dispatch,
-    ],
+    [getState, dispatch],
   );
 
   const isSubIndicatorCollapsed = useCallback(
@@ -595,6 +582,7 @@ export function useIndicators(): UseIndicatorsReturn {
 
   const reorderSubIndicator = useCallback(
     (name: string, direction: "up" | "down") => {
+      const state = getState();
       if (!state.chart) return;
 
       const subNames = Object.keys(state.subIndicators);
@@ -604,64 +592,24 @@ export function useIndicators(): UseIndicatorsReturn {
       const swapIdx = direction === "up" ? idx - 1 : idx + 1;
       if (swapIdx < 0 || swapIdx >= subNames.length) return;
 
-      // Collect full indicator state for all sub-indicators. The custom axis
-      // binding must be carried too: recreating an indicator without it
-      // silently lands it on the default axis while indicatorAxes still
-      // claims the custom one. Read bindings from the state map only — the
-      // live indicator's yAxisId is always set (the pane's default axis), so
-      // carrying it would spawn a duplicate axis with the old pane's default
-      // id on every fresh pane.
-      const subStates = subNames.map((n) => {
-        const id = `sub_${n}`;
-        const indicator = state.chart!.getIndicators({ id })?.[0];
-        return {
-          name: n,
-          calcParams: indicator?.calcParams,
-          visible: indicator?.visible ?? true,
-          styles: indicator?.styles,
-          yAxisId: state.indicatorAxes[id],
-          paneId: state.subIndicators[n],
-        };
-      });
+      [subNames[idx], subNames[swapIdx]] = [subNames[swapIdx], subNames[idx]];
 
-      // Swap the two entries
-      [subStates[idx], subStates[swapIdx]] = [subStates[swapIdx], subStates[idx]];
-
-      // Remove all sub-indicators
-      for (const n of subNames) {
-        state.chart!.removeIndicator({ id: `sub_${n}` });
-      }
-
-      // Recreate in new order
+      // Move the panes instead of recreating the indicators: new panes would
+      // lose their height, collapsed state and drawings. Orders are negative
+      // because klinecharts gives every pane 0 by default, so panes added later
+      // still land below the reordered ones.
+      const count = subNames.length;
+      state.chart.setPaneOptions({ id: "candle_pane", order: -count - 1 });
       const newSubIndicators: Record<string, string> = {};
-      for (const sub of subStates) {
-        const id = `sub_${sub.name}`;
-        state.chart!.createIndicator(
-          {
-            name: sub.name,
-            id,
-            ...(sub.calcParams ? { calcParams: sub.calcParams } : {}),
-            ...(sub.yAxisId ? { yAxisId: sub.yAxisId } : {}),
-            visible: sub.visible,
-          },
-          false,
-        );
-        const paneId =
-          state.chart!.getIndicators({ id })?.[0]?.paneId ?? "";
-        newSubIndicators[sub.name] = paneId;
-
-        if (sub.styles) {
-          state.chart!.overrideIndicator({
-            name: sub.name,
-            id,
-            styles: sub.styles,
-          });
-        }
-      }
+      subNames.forEach((subName, i) => {
+        const paneId = state.subIndicators[subName];
+        if (paneId) state.chart?.setPaneOptions({ id: paneId, order: i - count });
+        newSubIndicators[subName] = paneId;
+      });
 
       dispatch({ type: "SET_SUB_INDICATORS", indicators: newSubIndicators });
     },
-    [state.chart, state.subIndicators, state.indicatorAxes, dispatch],
+    [getState, dispatch],
   );
 
   const getIndicatorAxis = useCallback(
@@ -672,6 +620,7 @@ export function useIndicators(): UseIndicatorsReturn {
 
   const bindIndicatorToNewAxis = useCallback(
     (name: string, isMain: boolean, yAxis?: YAxisOverride) => {
+      const state = getState();
       if (!state.chart) return;
       const id = isMain ? `main_${name}` : `sub_${name}`;
       const current = state.chart.getIndicators({ id })?.[0];
@@ -698,6 +647,7 @@ export function useIndicators(): UseIndicatorsReturn {
         },
         isMain,
       );
+      applyYAxisOptions(state.chart, paneId, yAxis);
       if (styles) {
         state.chart.overrideIndicator({ name, id, styles });
       }
@@ -707,7 +657,7 @@ export function useIndicators(): UseIndicatorsReturn {
       else delete nextAxes[id];
       dispatch({ type: "SET_INDICATOR_AXES", axes: nextAxes });
     },
-    [state.chart, state.indicatorAxes, state.subIndicators, dispatch],
+    [getState, dispatch],
   );
 
   return {

@@ -316,7 +316,14 @@ export function serializeChartLayout({
   // previous code called `getIndicatorByPaneId()`, which is not part of the
   // klinecharts public API, so its body never ran and indicators were never
   // serialized.
-  const allIndicators = chart.getIndicators();
+  // They come in creation order; a reorder only moves panes, so sort by pane.
+  const paneOrder = (paneId: string) => {
+    const options = chart.getPaneOptions(paneId);
+    return Array.isArray(options) ? 0 : (options?.order ?? 0);
+  };
+  const allIndicators = [...chart.getIndicators()].sort(
+    (a, b) => paneOrder(a.paneId) - paneOrder(b.paneId),
+  );
   for (const indicator of allIndicators) {
     if (isHelperIndicator(indicator.name)) continue;
     // Persist a custom axis binding only when it was explicitly tracked

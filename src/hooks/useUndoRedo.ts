@@ -43,8 +43,8 @@ const DRAWING_GROUP_ID = "drawing_tools";
  * provider and drive the owning instance.
  */
 export function useUndoRedo(): UseUndoRedoReturn {
-  const { state, dispatch } = useKlinechartsUI();
-  const { undoRedoListenerRef, undoRedoInstancesRef, undoRedoStoreRef } =
+  const { dispatch } = useKlinechartsUI();
+  const { undoRedoListenerRef, undoRedoInstancesRef, undoRedoStoreRef, getState } =
     useKlinechartsUIDispatch();
   const store = undoRedoStoreRef.current;
   const undoStack = useSyncExternalStore(
@@ -76,6 +76,7 @@ export function useUndoRedo(): UseUndoRedoReturn {
   }, [store]);
 
   const undo = useCallback(() => {
+    const state = getState();
     if (!state.chart) return;
     // Guard re-entry (shared with every instance) so rapid key auto-repeat
     // within one frame cannot pop the same action twice.
@@ -246,9 +247,10 @@ export function useUndoRedo(): UseUndoRedoReturn {
       store.endProcessing();
       store.notify();
     }
-  }, [state.chart, state.mainIndicators, state.subIndicators, state.indicatorAxes, state.indicatorVisibility, dispatch, store]);
+  }, [getState, dispatch, store]);
 
   const redo = useCallback(() => {
+    const state = getState();
     if (!state.chart) return;
     // Guard re-entry (see undo for rationale).
     if (!store.beginProcessing()) return;
@@ -433,7 +435,7 @@ export function useUndoRedo(): UseUndoRedoReturn {
       store.endProcessing();
       store.notify();
     }
-  }, [state.chart, state.mainIndicators, state.subIndicators, state.indicatorAxes, state.indicatorVisibility, dispatch, store]);
+  }, [getState, dispatch, store]);
 
   // Stable per-instance handle in the provider's registry. Fields are kept
   // current on every render so the registry always calls fresh closures.

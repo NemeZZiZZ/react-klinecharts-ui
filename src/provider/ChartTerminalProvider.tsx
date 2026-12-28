@@ -2,6 +2,7 @@ import {
   useReducer,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useRef,
   useSyncExternalStore,
@@ -458,6 +459,7 @@ export function KlinechartsUIProvider({
   // SET_CHART registered from a hook). Mutating a ref during render is not
   // allowed by React 19, so we defer to a commit-phase effect.
   const stateRef = useRef(state);
+  const getState = useCallback(() => stateRef.current, []);
 
   // Keep latest callbacks in a ref so enhancedDispatch closure never goes stale.
   const callbacksRef = useRef({
@@ -703,7 +705,10 @@ export function KlinechartsUIProvider({
   // consumers — update when the prop reference changes. Consumers that pass an
   // inline datafeed object / arrow callback every render should memoize it.
 
-  useEffect(() => {
+  // A layout effect: react-klinecharts creates the chart (and with it the
+  // default indicators) in a child's passive effect, which runs before the
+  // provider's own passive effects. Registering there would be too late.
+  useLayoutEffect(() => {
     if (shouldRegister) {
       registerExtensions();
     }
@@ -1086,6 +1091,7 @@ export function KlinechartsUIProvider({
       datafeed,
       onSettingsChange,
       fullscreenContainerRef,
+      getState,
       undoRedoListenerRef,
       undoRedoInstancesRef,
       undoRedoStoreRef,
@@ -1107,6 +1113,7 @@ export function KlinechartsUIProvider({
     }),
     [
       enhancedDispatch,
+      getState,
       resolvedStorage,
       datafeed,
       onSettingsChange,

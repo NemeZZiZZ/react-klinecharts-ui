@@ -4,6 +4,7 @@ import TA from "../utils/TA";
 const superTrend: IndicatorTemplate = {
   name: "SuperTrend",
   shortName: "SuperTrend",
+  series: "price",
   calcParams: [10, 3],
   figures: [
     { key: "up", title: "Up: ", type: "line" },

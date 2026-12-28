@@ -18,7 +18,7 @@ const measure: OverlayTemplate = {
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
   createPointFigures: (params: any) => {
-    const { overlay, coordinates, yAxis } = params;
+    const { chart, overlay, coordinates, yAxis } = params;
     if (coordinates.length < 2 || !yAxis) return [];
 
     const startPoint = overlay.points[0];
@@ -49,8 +49,9 @@ const measure: OverlayTemplate = {
     const rectWidth = Math.abs(startCoord.x - endCoord.x);
     const rectHeight = Math.abs(startCoord.y - endCoord.y);
 
+    const precision = chart?.getSymbol()?.pricePrecision ?? 2;
     const infoLines = [
-      `${isUp ? "\u25B2" : "\u25BC"} ${diff.toFixed(2)} (${percent}%)`,
+      `${isUp ? "\u25B2" : "\u25BC"} ${diff.toFixed(precision)} (${percent}%)`,
       `${bars} bars, ${time}`,
     ];
 

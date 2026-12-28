@@ -26,6 +26,7 @@ export interface MockChart {
   overrideIndicator: MockFn;
   getSize: MockFn;
   setPaneOptions: MockFn;
+  getPaneOptions: MockFn;
   subscribeAction: MockFn;
   unsubscribeAction: MockFn;
   setStyles: MockFn;
@@ -57,6 +58,7 @@ export interface MockChart {
 
 export function createMockChart(initialData: KLineData[] = []): MockChart {
   let data: KLineData[] = [...initialData];
+  const paneOptions = new Map<string, Record<string, unknown>>();
   let actions: Record<string, ((...args: unknown[]) => void) | undefined> = {};
   let overlaySeq = 0;
   const overlays: Map<string, Record<string, unknown>> = new Map();
@@ -150,7 +152,11 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       }
     }),
     getSize: vi.fn((_paneId?: string) => ({ width: 800, height: 200 })),
-    setPaneOptions: vi.fn(() => {}),
+    setPaneOptions: vi.fn((options: Record<string, unknown>) => {
+      const id = options.id as string;
+      paneOptions.set(id, { ...paneOptions.get(id), ...options });
+    }),
+    getPaneOptions: vi.fn((id: string) => paneOptions.get(id) ?? null),
     subscribeAction: vi.fn((type: string, cb: (...args: unknown[]) => void) => {
       actions[type] = cb;
     }),

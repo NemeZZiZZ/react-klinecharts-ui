@@ -257,3 +257,54 @@ describe("vwap", () => {
     expect(lastOfDay1.vwap).toBeCloseTo((11 + 9 + 10) / 3, 6);
   });
 });
+
+describe("price-scale indicators", () => {
+  it.each([
+    ["BOLL_TV", bollTv],
+    ["HMA", hma],
+    ["Ichimoku", ichimoku],
+    ["SuperTrend", superTrend],
+    ["VWAP", vwap],
+    ["PivotPoints", pivotPoints],
+  ])("%s follows the symbol price precision", (_, template) => {
+    // klinecharts applies the symbol's pricePrecision only to "price" series.
+    expect(template.series).toBe("price");
+  });
+});
+
+describe("Ichimoku displacement", () => {
+  it("tolerates a negative displacement", () => {
+    const indicator = { calcParams: [9, 26, 52, -1] } as unknown as Indicator;
+    expect(() => ichimoku.calc(DATA, indicator)).not.toThrow();
+  });
+});
+
+describe("RSI_TV zones", () => {
+  it("draws the fill at the bars' own x coordinates", () => {
+    const moves: number[] = [];
+    const ctx = new Proxy(
+      {
+        moveTo: (x: number) => void moves.push(x),
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      } as Record<string, unknown>,
+      {
+        get: (t, k) => t[k as string] ?? (() => {}),
+        set: () => true,
+      },
+    );
+    const draw = rsiTv.draw as unknown as (params: unknown) => boolean;
+    draw({
+      ctx,
+      chart: {
+        getVisibleRange: () => ({ from: 0, to: 2 }),
+        getBarSpace: () => ({ bar: 10, halfBar: 5, gapBar: 8, halfGapBar: 4 }),
+      },
+      indicator: { result: [{ rsi: 80 }, { rsi: 85 }] },
+      bounding: { left: 0, width: 200, height: 100 },
+      // 80px of empty space to the right of the last bar.
+      xAxis: { convertToPixel: (i: number) => 105 + i * 10 },
+      yAxis: { convertToPixel: (v: number) => 100 - v },
+    });
+    expect(moves[0]).toBe(105);
+  });
+});

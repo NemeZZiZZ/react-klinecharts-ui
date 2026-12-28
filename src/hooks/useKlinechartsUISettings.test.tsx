@@ -175,3 +175,52 @@ describe("useKlinechartsUISettings — chart style ownership", () => {
     ).toBe(true);
   });
 });
+
+describe("useKlinechartsUISettings — tooltip visibility", () => {
+  /** showRule values klinecharts ends up with after merging every setStyles. */
+  function tooltipRules(chart: MockChart) {
+    const rules: Record<string, unknown> = {};
+    for (const [styles] of chart.setStyles.mock.calls) {
+      for (const part of ["candle", "indicator"]) {
+        const rule = styles?.[part]?.tooltip?.showRule;
+        if (rule !== undefined) rules[part] = rule;
+      }
+    }
+    return rules;
+  }
+
+  it("hides a tooltip through showRule, the only flag klinecharts reads", () => {
+    const chart = createMockChart();
+    const { result } = renderHook(() => useSettingsOnly(chart), {
+      wrapper: makeWrapper({}),
+    });
+    act(() => result.current.setShowCandleTooltip(false));
+    expect(tooltipRules(chart).candle).toBe("none");
+    act(() => result.current.setShowIndicatorTooltip(false));
+    expect(tooltipRules(chart).indicator).toBe("none");
+  });
+
+  it("restores the chosen rule when the tooltip is shown again", () => {
+    const chart = createMockChart();
+    const { result } = renderHook(() => useSettingsOnly(chart), {
+      wrapper: makeWrapper({}),
+    });
+    act(() => result.current.setTooltipShowRule("follow_cross"));
+    act(() => result.current.setShowCandleTooltip(false));
+    act(() => result.current.setShowCandleTooltip(true));
+    expect(tooltipRules(chart).candle).toBe("follow_cross");
+  });
+
+  it("changing the rule does not reveal a hidden tooltip", () => {
+    const chart = createMockChart();
+    const { result } = renderHook(() => useSettingsOnly(chart), {
+      wrapper: makeWrapper({}),
+    });
+    act(() => result.current.setShowCandleTooltip(false));
+    act(() => result.current.setTooltipShowRule("follow_cross"));
+    expect(tooltipRules(chart)).toEqual({
+      candle: "none",
+      indicator: "follow_cross",
+    });
+  });
+});

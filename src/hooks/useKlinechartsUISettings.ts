@@ -102,6 +102,17 @@ const defaultSettings: KlinechartsUISettingsState = {
 };
 
 /**
+ * klinecharts decides whether to draw a tooltip from `showRule` alone; the
+ * `tooltip.show` flag of older versions is no longer read.
+ */
+function tooltipRule(
+  show: boolean,
+  rule: TooltipShowRule,
+): TooltipShowRule | "none" {
+  return show ? rule : "none";
+}
+
+/**
  * Every setting that maps onto a klinecharts style, as one nested object.
  * Used when a fresh chart instance appears: the per-setting setters only ever
  * touch the chart they were called on, so without this a recreated chart would
@@ -129,8 +140,10 @@ function buildStyles(settings: KlinechartsUISettingsState): Record<string, unkno
         low: { show: settings.showLowPrice },
       },
       tooltip: {
-        show: settings.showCandleTooltip,
-        showRule: settings.tooltipShowRule,
+        showRule: tooltipRule(
+          settings.showCandleTooltip,
+          settings.tooltipShowRule,
+        ),
       },
     },
     indicator: {
@@ -138,8 +151,10 @@ function buildStyles(settings: KlinechartsUISettingsState): Record<string, unkno
       // settings keep it on — the explicit write keeps chart and UI in sync.
       lastValueMark: { show: settings.showIndicatorLastValue },
       tooltip: {
-        show: settings.showIndicatorTooltip,
-        showRule: settings.tooltipShowRule,
+        showRule: tooltipRule(
+          settings.showIndicatorTooltip,
+          settings.tooltipShowRule,
+        ),
       },
     },
     grid: { show: settings.showGrid },
@@ -491,29 +506,46 @@ export function useKlinechartsUISettings(): UseKlinechartsUISettingsReturn {
 
   const setShowCandleTooltip = useCallback(
     (show: boolean) => {
-      applyStyle("candle.tooltip.show", show);
+      applyStyle(
+        "candle.tooltip.showRule",
+        tooltipRule(show, settings.tooltipShowRule),
+      );
       setSettings((s) => ({ ...s, showCandleTooltip: show }));
     },
-    [applyStyle, setSettings]
+    [applyStyle, settings.tooltipShowRule, setSettings]
   );
 
   const setShowIndicatorTooltip = useCallback(
     (show: boolean) => {
-      applyStyle("indicator.tooltip.show", show);
+      applyStyle(
+        "indicator.tooltip.showRule",
+        tooltipRule(show, settings.tooltipShowRule),
+      );
       setSettings((s) => ({ ...s, showIndicatorTooltip: show }));
     },
-    [applyStyle, setSettings]
+    [applyStyle, settings.tooltipShowRule, setSettings]
   );
 
   const setTooltipShowRule = useCallback(
     (rule: TooltipShowRule) => {
       state.chart?.setStyles({
-        candle: { tooltip: { showRule: rule } },
-        indicator: { tooltip: { showRule: rule } },
+        candle: {
+          tooltip: { showRule: tooltipRule(settings.showCandleTooltip, rule) },
+        },
+        indicator: {
+          tooltip: {
+            showRule: tooltipRule(settings.showIndicatorTooltip, rule),
+          },
+        },
       });
       setSettings((s) => ({ ...s, tooltipShowRule: rule }));
     },
-    [state.chart, setSettings]
+    [
+      state.chart,
+      settings.showCandleTooltip,
+      settings.showIndicatorTooltip,
+      setSettings,
+    ]
   );
 
   const resetToDefaults = useCallback(() => {

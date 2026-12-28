@@ -306,6 +306,13 @@ export interface KlinechartsUIDispatchValue {
    */
   onSettingsChange?: (settings: Record<string, unknown>) => void;
   fullscreenContainerRef: RefObject<HTMLElement | null>;
+  /**
+   * Current state, including actions dispatched earlier in the same tick.
+   * Actions that derive the next list or map from the current one must read it
+   * here: the state captured at render time drops the first of two back-to-back
+   * calls.
+   */
+  getState: () => KlinechartsUIState;
   /** Ref populated by useUndoRedo; other hooks call it to record actions. */
   undoRedoListenerRef: RefObject<UndoRedoListener | null>;
   /**
