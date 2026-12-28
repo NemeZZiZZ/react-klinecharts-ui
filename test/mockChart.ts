@@ -14,6 +14,7 @@ type MockFn = Mock<(...args: any[]) => any>;
 export interface MockChart {
   getDataList: MockFn;
   getSymbol: MockFn;
+  getPeriod: MockFn;
   getDom: MockFn;
   resetData: MockFn;
   createOverlay: MockFn;
@@ -43,6 +44,8 @@ export interface MockChart {
   removeYAxis: MockFn;
   getYAxes: MockFn;
   scrollToTimestamp: MockFn;
+  scrollByDistance: MockFn;
+  getOffsetRightDistance: MockFn;
   scrollToRealTime: MockFn;
   setSymbol: MockFn;
   executeAction: MockFn;
@@ -84,6 +87,7 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
     },
     getDataList: vi.fn(() => data),
     getSymbol: vi.fn(() => ({ ticker: "TESTUSDT", pricePrecision: 2, volumePrecision: 8 })),
+    getPeriod: vi.fn(() => ({ span: 1, type: "minute" })),
     // klinecharts v10: getDom() returns the chart's root container element.
     // Defaults to null; tests override it (or rely on the null guard).
     getDom: vi.fn(() => null),
@@ -202,6 +206,8 @@ export function createMockChart(initialData: KLineData[] = []): MockChart {
       return list;
     }),
     scrollToTimestamp: vi.fn(() => {}),
+    scrollByDistance: vi.fn(() => {}),
+    getOffsetRightDistance: vi.fn(() => 0),
     scrollToRealTime: vi.fn(() => {}),
     setSymbol: vi.fn(() => {}),
     // Crosshair mirroring: executeAction('onCrosshairChange', crosshair).

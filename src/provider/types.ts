@@ -14,6 +14,7 @@ import type {
   ReplayState,
 } from "./featureTypes";
 import type { StorageOptions, ResolvedStorage } from "../storage";
+import type { ReplayRestoreData } from "../utils/createDataLoader";
 
 /**
  * Explicit partial symbol type — avoids `PickPartial<SymbolInfo, ...>` which
@@ -334,8 +335,8 @@ export interface KlinechartsUIDispatchValue {
    * Provider-owned chart settings (`useKlinechartsUISettings`), shared by every
    * instance of that hook: the settings are a property of the chart, so two
    * components using the hook must read/write one value instead of two
-   * divergent copies that overwrite each other in storage. `null` until the
-   * first instance hydrates it. Exposed as the store itself (not a ref) — it
+   * divergent copies that overwrite each other in storage. Holds the persisted
+   * settings, or `null` until the first consumer brings in the defaults. Exposed as the store itself (not a ref) — it
    * is created once with `useMemo`, like `dispatch` and `storage`.
    */
   settingsStore: SharedState<unknown>;
@@ -410,6 +411,14 @@ export interface KlinechartsUIDispatchValue {
    * effect.
    */
   replayActiveRef: RefObject<boolean>;
+  /** Buffer of the last session, used if the live reload after it fails. */
+  replayRestoreRef: RefObject<ReplayRestoreData | null>;
+  /**
+   * Ends the replay session: stops the timer, drops the buffer, resets the
+   * state and reloads live data. Works without a chart and without a mounted
+   * `useReplay`.
+   */
+  stopReplay: () => void;
   /**
    * Resolved persistence configuration, or `null` when the consumer did not
    * pass the `storage` option (persistence disabled — pre-1.1.0 behaviour).

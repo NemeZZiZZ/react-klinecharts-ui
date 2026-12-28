@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createDataLoader } from "./createDataLoader";
+import { createDataLoader, type ReplayRestoreData } from "./createDataLoader";
 import type { KLineData } from "klinecharts";
 import type { Datafeed, KlinechartsUIAction } from "../provider/types";
 
@@ -569,5 +569,63 @@ describe("createDataLoader — isLoading ownership", () => {
     void loader.getBars(params("init"));
     await loader.getBars(params("init"));
     expect(lastFlag(dispatch)).toBe(false);
+  });
+});
+
+describe("createDataLoader — return from replay", () => {
+  const init = (callback: unknown) =>
+    ({
+      type: "init",
+      symbol: { ticker: "T" },
+      period: { span: 1, type: "minute" },
+      callback,
+    }) as never;
+
+  const endedReplay = () => ({
+    active: { current: false },
+    savedData: { current: [] as KLineData[] },
+    index: { current: 0 },
+    restoreData: {
+      current: { ticker: "T", span: 1, type: "minute", bars: bars(4) },
+    } as { current: ReplayRestoreData | null },
+  });
+
+  it("falls back to the replayed bars when the live reload fails", async () => {
+    const feed = makeDatafeed([]);
+    feed.getHistoryKLineData = vi.fn().mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cb = vi.fn();
+
+    await createDataLoader(feed, vi.fn(), endedReplay()).getBars(init(cb));
+
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb.mock.calls[0][0]).toHaveLength(4);
+    error.mockRestore();
+  });
+
+  it("drops the replayed bars once the live reload succeeds", async () => {
+    const replay = endedReplay();
+    const cb = vi.fn();
+
+    await createDataLoader(makeDatafeed(bars(6)), vi.fn(), replay).getBars(
+      init(cb),
+    );
+
+    expect(cb.mock.calls[0][0]).toHaveLength(6);
+    expect(replay.restoreData.current).toBeNull();
+  });
+
+  it("never shows the replayed bars of another series", async () => {
+    const feed = makeDatafeed([]);
+    feed.getHistoryKLineData = vi.fn().mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const replay = endedReplay();
+    replay.restoreData.current!.ticker = "OTHER";
+    const cb = vi.fn();
+
+    await createDataLoader(feed, vi.fn(), replay).getBars(init(cb));
+
+    expect(cb.mock.calls[0][0]).toHaveLength(0);
+    error.mockRestore();
   });
 });

@@ -36,6 +36,8 @@ import {
   type HotkeyTarget,
 } from "./hotkeyTarget";
 import { createSharedState } from "./sharedState";
+import { readStoredSettings } from "./settings";
+import { SettingsOwner } from "./SettingsOwner";
 import {
   readDrawingOverlays,
   drawingOverlaysEqual,
@@ -59,6 +61,7 @@ import {
 } from "./layouts";
 import type { Alert } from "./featureTypes";
 import { checkAlert, isAlertInContext, type AlertCheckpoint } from "./alerts";
+import type { ReplayRestoreData } from "../utils/createDataLoader";
 import {
   applyWatchlistTick,
   blankWatchlistItem,
@@ -351,8 +354,7 @@ export function KlinechartsUIProvider({
         // the user's saved configuration should survive reload even when the
         // app passes defaults. Only when storage is empty/unconfigured do the
         // `default*` props apply, falling back to the built-ins last.
-        // (Settings live in useKlinechartsUISettings useState and hydrate
-        // separately via the dispatch-context `storage`.)
+        // (Settings live in their own store, see readStoredSettings.)
         mainIndicators:
           hydratedMain ?? opts.defaultMainIndicators ?? ["MA"],
         subIndicators: hydratedSub ??
@@ -399,8 +401,11 @@ export function KlinechartsUIProvider({
   // instance of a chart sees the same one.
   const undoRedoStore = useMemo(() => createUndoRedoStore(), []);
   const undoRedoStoreRef = useRef(undoRedoStore);
-  // Shared chart settings (see createSharedState).
-  const settingsStore = useMemo(() => createSharedState<unknown>(null), []);
+  // Shared chart settings (see createSharedState), applied by SettingsOwner.
+  const settingsStore = useMemo(
+    () => createSharedState<unknown>(readStoredSettings(resolvedStorage)),
+    [resolvedStorage],
+  );
 
   // --- Shared drawing-overlay snapshot + single poller ----------------------
   // klinecharts v10 has no overlay add/remove event, so the drawing list has to
@@ -461,6 +466,7 @@ export function KlinechartsUIProvider({
   // intercept (in createDataLoader, wired by ChartCanvas). A ref (not state) so
   // the loader — created once per chart — always sees the current flag.
   const replayActiveRef = useRef(false);
+  const replayRestoreRef = useRef<ReplayRestoreData | null>(null);
 
   // Tracks the current state so enhancedDispatch can compute the new state
   // synchronously (reducer is pure, so we can call it before dispatch).
@@ -1146,6 +1152,54 @@ export function KlinechartsUIProvider({
     shownPeriodType,
   ]);
 
+  const endReplay = useCallback(
+    (keepBuffer: boolean) => {
+      if (replayIntervalRef.current !== null) {
+        clearInterval(replayIntervalRef.current);
+        replayIntervalRef.current = null;
+      }
+      const chart = stateRef.current.chart;
+      const bars = replaySavedDataRef.current;
+      const symbol = chart?.getSymbol();
+      const period = chart?.getPeriod();
+      replayRestoreRef.current =
+        keepBuffer && symbol && period
+          ? {
+              ticker: symbol.ticker,
+              span: period.span,
+              type: period.type,
+              bars,
+            }
+          : null;
+      replaySavedDataRef.current = [];
+      replayIndexRef.current = 0;
+      // Flip the flag BEFORE resetData() so the replay-aware DataLoader
+      // delegates to the live datafeed (the state-sync effect runs too late).
+      replayActiveRef.current = false;
+      if (chart && bars.length > 0) chart.resetData();
+      enhancedDispatch({
+        type: "SET_REPLAY",
+        replay: {
+          isReplaying: false,
+          isPaused: false,
+          barIndex: 0,
+          totalBars: 0,
+        },
+      });
+    },
+    [enhancedDispatch],
+  );
+  const stopReplay = useCallback(() => endReplay(true), [endReplay]);
+
+  // A session replays the bars of one chart/symbol/period. Without this guard
+  // the interval would keep playing the OLD series on top of the new one. Owned
+  // by the provider, like the interval itself: the session may outlive every
+  // mounted useReplay.
+  useEffect(() => {
+    if (!stateRef.current.replay.isReplaying) return;
+    endReplay(false);
+  }, [endReplay, state.chart, shownTicker, shownSpan, shownPeriodType]);
+
   // Provider owns the replay playback interval — clear it if the provider
   // unmounts (the hook no longer clears it on its own unmount, since the timer
   // is shared across instances).
@@ -1188,11 +1242,14 @@ export function KlinechartsUIProvider({
       replaySavedDataRef,
       replayIndexRef,
       replayActiveRef,
+      replayRestoreRef,
+      stopReplay,
       storage: resolvedStorage,
     }),
     [
       enhancedDispatch,
       getState,
+      stopReplay,
       resolvedStorage,
       datafeed,
       onSettingsChange,
@@ -1213,6 +1270,7 @@ export function KlinechartsUIProvider({
     <KlinechartsUIStateContext.Provider value={state}>
       <KlinechartsUIDispatchContext.Provider value={dispatchValue}>
         {children}
+        <SettingsOwner />
       </KlinechartsUIDispatchContext.Provider>
     </KlinechartsUIStateContext.Provider>
   );

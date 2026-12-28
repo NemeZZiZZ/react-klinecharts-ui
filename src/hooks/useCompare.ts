@@ -148,8 +148,9 @@ export function useCompare(): UseCompareReturn {
           from,
           to,
         );
-      } catch {
-        // Fetch failed — release the pending slot so a retry is possible.
+      } catch (error) {
+        console.error(`Failed to load ${ticker} for comparison:`, error);
+        // Release the pending slot so a retry is possible.
         if (pendingRef.current.get(ticker) === pendingGen) {
           pendingRef.current.delete(ticker);
         }
@@ -381,7 +382,13 @@ export function useCompare(): UseCompareReturn {
   const shownSpan = state.period?.span;
   const shownPeriodType = state.period?.type;
   useEffect(() => {
-    if (indicatorsRef.current.size === 0 && pendingRef.current.size === 0)
+    // `symbols` is checked as well: after a chart swap the cleanup above has
+    // already emptied the refs, but the list still names the old lines.
+    if (
+      indicatorsRef.current.size === 0 &&
+      pendingRef.current.size === 0 &&
+      symbolsRef.current.length === 0
+    )
       return;
     // Deferred: calling setState synchronously inside an effect triggers
     // cascading renders (react-hooks lint), and the chart's own reload effect

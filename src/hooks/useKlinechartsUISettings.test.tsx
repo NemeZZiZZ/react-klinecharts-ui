@@ -224,3 +224,66 @@ describe("useKlinechartsUISettings — tooltip visibility", () => {
     });
   });
 });
+
+describe("useKlinechartsUISettings: one owner per provider", () => {
+  function upColors(chart: MockChart): unknown[] {
+    return chart.setStyles.mock.calls
+      .map((c) => c[0])
+      .filter((p) => typeof p === "object" && p !== null)
+      .map((p) => p.candle?.bar?.upColor)
+      .filter(Boolean);
+  }
+
+  /** Two components reading the settings of one provider. */
+  function useTwoConsumers(chart: MockChart | null) {
+    const first = useHarness(chart);
+    useKlinechartsUISettings();
+    return first.settings;
+  }
+
+  function useChartOnly(chart: MockChart) {
+    const { dispatch } = useKlinechartsUIDispatch();
+    useEffect(() => {
+      dispatch({ type: "SET_CHART", chart: chart as never });
+    }, [chart, dispatch]);
+  }
+
+  it("notifies and persists a change once, however many consumers are mounted", () => {
+    const adapter = memoryAdapter();
+    const onSettingsChange = vi.fn();
+    const { result } = renderHook(() => useTwoConsumers(null), {
+      wrapper: makeWrapper({ adapter, onSettingsChange }),
+    });
+    const setItem = vi.spyOn(adapter, "setItem");
+
+    act(() => result.current.setCandleUpColor("#101010"));
+
+    expect(onSettingsChange).toHaveBeenCalledTimes(1);
+    expect(
+      setItem.mock.calls.filter(([key]) => key === settingsKey(adapter)),
+    ).toHaveLength(1);
+  });
+
+  it("applies persisted settings with no settings consumer mounted", () => {
+    const adapter = memoryAdapter();
+    adapter.setItem(
+      "rkui:settings",
+      JSON.stringify({ candleUpColor: "#202020" }),
+    );
+    const chart = createMockChart();
+    renderHook(() => useChartOnly(chart), {
+      wrapper: makeWrapper({ adapter }),
+    });
+
+    expect(upColors(chart)).toContain("#202020");
+  });
+
+  it("leaves the chart alone when nothing is stored and nobody reads settings", () => {
+    const chart = createMockChart();
+    renderHook(() => useChartOnly(chart), {
+      wrapper: makeWrapper({ adapter: memoryAdapter() }),
+    });
+
+    expect(chart.setStyles).not.toHaveBeenCalled();
+  });
+});

@@ -951,7 +951,7 @@ All setters immediately apply changes via `chart.setStyles(...)`.
 | ------------------- | ----------------------------------------------------------- |
 | `resetToDefaults()` | Reset all settings to defaults via `chart.setStyles(theme)` |
 
-> **Important:** Settings are stored in local `useState` inside the hook — they are not part of the provider's reducer state. The hook must be called unconditionally (not only when a dialog is open) to preserve settings across dialog open/close cycles. Changes trigger `onSettingsChange` from the provider.
+> **Note:** Settings live in a store owned by the provider, so every component calling the hook sees the same values and they survive dialog open/close cycles. The provider applies persisted settings to the chart even when no component calls the hook. Each change triggers the provider's `onSettingsChange` once.
 
 ---
 

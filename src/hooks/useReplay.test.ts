@@ -137,3 +137,66 @@ describe("useReplay — grouped playback + maxBars", () => {
     act(() => result.current.stopReplay());
   });
 });
+
+describe("useReplay — session ownership", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const useReplayWithUI = () => ({
+    replay: useReplay(),
+    ui: useKlinechartsUI(),
+  });
+
+  it("stopReplay ends the session even when the chart is gone", () => {
+    const { result } = renderHookWithProvider(useReplayWithUI, {
+      initialData: data,
+    });
+    act(() => result.current.replay.startReplay());
+    act(() => result.current.ui.dispatch({ type: "SET_CHART", chart: null }));
+    act(() => result.current.replay.stopReplay());
+
+    expect(result.current.replay.isReplaying).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the session when the same ticker is selected again", () => {
+    const { result } = renderHookWithProvider(useReplayWithUI, {
+      initialData: data,
+    });
+    act(() =>
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA" },
+      }),
+    );
+    act(() => result.current.replay.startReplay());
+    act(() =>
+      result.current.ui.dispatch({
+        type: "SET_SYMBOL",
+        symbol: { ticker: "AAA", pricePrecision: 4 },
+      }),
+    );
+
+    expect(result.current.replay.isReplaying).toBe(true);
+  });
+
+  it("steps back from the first bar to the empty start", () => {
+    const { result } = renderHookWithProvider(useReplayWithUI, {
+      initialData: data,
+    });
+    act(() => result.current.replay.startReplay());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    act(() => result.current.replay.togglePause());
+    expect(result.current.replay.barIndex).toBe(1);
+    act(() => result.current.replay.stepBackward());
+
+    expect(result.current.replay.barIndex).toBe(0);
+  });
+});

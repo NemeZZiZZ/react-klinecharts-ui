@@ -16,6 +16,16 @@ export interface ReplayDataLoaderContext {
   active: MutableRefObject<boolean>;
   savedData: MutableRefObject<KLineData[]>;
   index: MutableRefObject<number>;
+  /** Bars to show if the first live reload after the session fails. */
+  restoreData?: MutableRefObject<ReplayRestoreData | null>;
+}
+
+/** The buffer of a finished replay session and the series it belongs to. */
+export interface ReplayRestoreData {
+  ticker: string;
+  span: number;
+  type: string;
+  bars: KLineData[];
 }
 
 /**
@@ -120,6 +130,7 @@ export function createDataLoader(
             Date.now(),
           );
           if (gen !== genCounter.current) return; // newer init started — discard stale result
+          if (replay?.restoreData) replay.restoreData.current = null;
           if (data.length > 0) {
             oldestTimestamp = data[0].timestamp;
           }
@@ -180,6 +191,24 @@ export function createDataLoader(
       } catch (error) {
         if (gen !== genCounter.current) return; // stale request — the newer init owns the pipeline
         console.error("Failed to load chart data:", error);
+        if (params.type === "init" && replay?.restoreData) {
+          // Leaving a replay reloads the live history. If that fails, the bars
+          // the session was playing are still valid for the same series, and
+          // better than an empty chart.
+          const restore = replay.restoreData.current;
+          replay.restoreData.current = null;
+          if (
+            restore &&
+            restore.bars.length > 0 &&
+            restore.ticker === params.symbol.ticker &&
+            restore.span === params.period.span &&
+            restore.type === params.period.type
+          ) {
+            oldestTimestamp = restore.bars[0].timestamp;
+            params.callback(restore.bars, { forward: true, backward: false });
+            return;
+          }
+        }
         params.callback([], { forward: false, backward: false });
       } finally {
         endLoading(gen);

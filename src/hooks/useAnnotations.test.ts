@@ -54,3 +54,21 @@ describe("useAnnotations", () => {
     expect(recreated!.styles).toEqual({ text: { color: "#f00" } });
   });
 });
+
+describe("useAnnotations: clearing", () => {
+  it("clearAnnotations also removes one added in the same tick", () => {
+    const { result, chart } = renderHookWithProvider(() => useAnnotations(), {
+      initialData: bars(1000),
+    });
+
+    let id = "";
+    act(() => {
+      id = result.current.addAnnotation("hello", 100, 1000);
+      result.current.clearAnnotations();
+    });
+
+    expect(id).not.toBe("");
+    expect(chart.getOverlays({ id })).toHaveLength(0);
+    expect(result.current.annotations).toHaveLength(0);
+  });
+});

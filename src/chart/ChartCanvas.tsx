@@ -71,6 +71,7 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
       dispatch,
       datafeed,
       replayActiveRef,
+      replayRestoreRef,
       replaySavedDataRef,
       replayIndexRef,
     } = useKlinechartsUI();
@@ -103,6 +104,7 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
             active: replayActiveRef,
             savedData: replaySavedDataRef,
             index: replayIndexRef,
+            restoreData: replayRestoreRef,
           },
           // Passing the ref OBJECT (never dereferencing `.current`) during
           // render is safe: the loader only bumps/reads the counter inside its
@@ -110,7 +112,14 @@ export const ChartCanvas = forwardRef<Chart, ChartCanvasProps>(
           // eslint-disable-next-line react-hooks/refs
           loaderGenRef,
         ),
-      [datafeed, dispatch, replayActiveRef, replaySavedDataRef, replayIndexRef],
+      [
+        datafeed,
+        dispatch,
+        replayActiveRef,
+        replaySavedDataRef,
+        replayIndexRef,
+        replayRestoreRef,
+      ],
     );
 
     // Keep the latest default indicator lists in refs so `handleReady` stays

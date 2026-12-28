@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "@testing-library/react";
 import type { KLineData } from "klinecharts";
 import { renderHookWithProvider } from "../../test/renderHook";
+import { createMockChart } from "../../test/mockChart";
 import type { Datafeed } from "../provider/types";
 import { useKlinechartsUI } from "../provider/ChartTerminalContext";
 
@@ -345,5 +346,28 @@ describe("useCompare — symbol changes", () => {
       });
     });
     expect(result.current.compare.symbols).toHaveLength(0);
+  });
+
+  it("drops the comparison with the chart it was drawn on", async () => {
+    const { result } = await setup();
+    await act(async () => {
+      result.current.ui.dispatch({
+        type: "SET_CHART",
+        chart: createMockChart(MAIN) as never,
+      });
+    });
+    expect(result.current.compare.symbols).toHaveLength(0);
+  });
+
+  it("reports a failed history request", async () => {
+    const { result, datafeed } = await setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    datafeed.getHistoryKLineData = () => Promise.reject(new Error("offline"));
+    await act(async () => {
+      await result.current.compare.addSymbol("XRPUSDT");
+    });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(result.current.compare.symbols).toHaveLength(1);
+    error.mockRestore();
   });
 });

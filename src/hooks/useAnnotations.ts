@@ -121,12 +121,14 @@ export function useAnnotations(): UseAnnotationsReturn {
     // Perform chart side effects outside the setState updater: React 18/19 may
     // invoke updaters more than once (StrictMode, concurrent rendering), which
     // would otherwise call removeOverlay multiple times.
-    for (const annotation of annotations) {
-      state.chart?.removeOverlay({ id: annotation.id });
-      ownedIdsRef.current.delete(annotation.id);
+    // The id set, unlike the `annotations` closure, already includes an
+    // annotation added earlier in the same tick.
+    for (const id of ownedIdsRef.current) {
+      state.chart?.removeOverlay({ id });
     }
+    ownedIdsRef.current.clear();
     setAnnotations([]);
-  }, [state.chart, annotations]);
+  }, [state.chart]);
 
   // Clean up on unmount — only the overlays created by THIS instance (see
   // ownedIdsRef above).

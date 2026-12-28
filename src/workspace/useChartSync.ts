@@ -90,8 +90,8 @@ function rightEdgeTimestamp(chart: Chart): number | null {
  *
  * Limitations: klinecharts has no `setVisibleRange`, so scroll sync aligns the
  * right edge via `scrollToTimestamp(rightEdgeTimestamp)` — close but not
- * pixel-exact (`scrollToDataIndex` preserves the target's own right-side
- * offset, so blank space to the right of the last bar is not reproduced).
+ * pixel-exact. Blank space to the right of the last bar has no timestamp, so
+ * it is repeated separately, in pixels.
  */
 export function useChartSync({ cellId }: UseChartSyncOptions): void {
   const {
@@ -107,9 +107,10 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
   // Register/unregister this provider's chart instance with the workspace.
   useEffect(() => {
     if (!chart) return;
-    chartsRef.current.set(cellId, chart);
+    const charts = chartsRef.current;
+    charts.set(cellId, chart);
     return () => {
-      chartsRef.current.delete(cellId);
+      charts.delete(cellId);
     };
   }, [chart, cellId, chartsRef]);
 
@@ -185,14 +186,21 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     const onScroll = () => {
       if (!sync.scroll) return;
       let timestamp: number | undefined;
+      let blank = 0;
       try {
         timestamp = rightEdgeTimestamp(chart) ?? undefined;
+        blank = chart.getOffsetRightDistance();
       } catch {
         return;
       }
       if (timestamp == null) return;
       const ts = timestamp;
-      broadcast((target) => target.scrollToTimestamp(ts, 0));
+      broadcast((target) => {
+        // Leaves the bar flush with the right edge; a negative distance then
+        // opens the blank space.
+        target.scrollToTimestamp(ts, 0);
+        if (blank > 0) target.scrollByDistance(-blank);
+      });
     };
 
     const onZoom = () => {
@@ -219,10 +227,10 @@ export function useChartSync({ cellId }: UseChartSyncOptions): void {
     const onLeave = () => {
       if (!sync.crosshair) return;
       broadcast((target) => {
-        // setCrosshair({}) (via executeAction, notExecuteAction) drops the
-        // paneId, so the target's crosshair figures clear on the redraw; no
-        // action is re-emitted, hence no echo.
-        target.executeAction("onCrosshairChange", {});
+        // No payload on purpose: klinecharts completes any object, even an
+        // empty one, with the candle pane id and keeps the crosshair drawn.
+        // The typings do not allow that. No action is re-emitted, hence no echo.
+        target.executeAction("onCrosshairChange", undefined as never);
       });
     };
     dom?.addEventListener("mouseleave", onLeave);
