@@ -6,7 +6,7 @@ const ray: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: ({ coordinates, bounding }: any) => {
+  createPointFigures: ({ coordinates, bounding }) => {
     if (coordinates.length > 1) {
       // Identical anchor points (double-click at one spot): no direction,
       // and the slope branch below would divide by zero (0/0 → NaN figure).

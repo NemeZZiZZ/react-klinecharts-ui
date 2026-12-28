@@ -1,4 +1,4 @@
-import type { OverlayTemplate } from "klinecharts";
+import type { OverlayFigure, OverlayTemplate } from "klinecharts";
 
 export interface DepthOverlayRow {
   price: number;
@@ -44,10 +44,10 @@ const depthOverlay: OverlayTemplate = {
     // rect — the whole depth panel just vanishes.
     const maxQty = d.maxQty != null && d.maxQty > 0 ? d.maxQty : 1;
 
-    const figures: any[] = [];
+    const figures: OverlayFigure[] = [];
 
     for (const row of d.rows) {
-      const y = (yAxis as any).convertToPixel(row.price);
+      const y = yAxis.convertToPixel(row.price);
       if (y == null || y < 0 || y > bounding.height) continue;
 
       const barWidth = (row.qty / maxQty) * maxBarPx;

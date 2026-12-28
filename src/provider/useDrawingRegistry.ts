@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import type { Overlay } from "klinecharts";
 import {
   readDrawingOverlays,
   drawingOverlaysEqual,
@@ -47,8 +48,7 @@ export function useDrawingRegistry({
   }, [drawingOverlaysStore, getState]);
 
   const handleDrawingRemoved = useCallback(
-    (event: { overlay: unknown }) => {
-      const overlay = event.overlay as { currentStep?: number };
+    ({ overlay }: { overlay: Overlay }) => {
       if (isRemovalRecordingPaused() || !isFinishedDrawing(overlay)) return;
       undoRedoListenerRef.current?.({
         type: "overlays_removed",

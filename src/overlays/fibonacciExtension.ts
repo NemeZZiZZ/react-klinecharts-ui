@@ -11,8 +11,8 @@ const fibonacciExtension: OverlayTemplate = {
     const fbLines: LineAttrs[] = [];
     const texts: TextAttrs[] = [];
     if (coordinates.length > 2) {
-      const points = overlay.points as any[];
-      const valueDif = points[1].value - points[0].value;
+      const values = overlay.points.map((point) => point.value ?? 0);
+      const valueDif = values[1] - values[0];
       const yDif = coordinates[1].y - coordinates[0].y;
       const percents = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
       const textX =
@@ -21,7 +21,7 @@ const fibonacciExtension: OverlayTemplate = {
           : coordinates[2].x;
       percents.forEach((percent) => {
         const y = coordinates[2].y + yDif * percent;
-        const price = (points[2].value + valueDif * percent).toFixed(precision);
+        const price = (values[2] + valueDif * percent).toFixed(precision);
         fbLines.push({
           coordinates: [
             { x: coordinates[1].x, y },

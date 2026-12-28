@@ -1,4 +1,4 @@
-import type { Chart } from "klinecharts";
+import type { Chart, Overlay } from "klinecharts";
 
 /**
  * Group id shared by `useDrawingTools`, `useUndoRedo` and layout
@@ -47,9 +47,9 @@ export function isFinishedDrawing(overlay: {
  * pane (without it an indicator-pane drawing comes back on the candle pane)
  * and its id (later history entries refer to the drawing by it).
  */
-export function snapshotDrawing(overlay: any) {
+export function snapshotDrawing(overlay: Overlay) {
   return {
-    id: overlay.id as string,
+    id: overlay.id,
     name: overlay.name,
     points: overlay.points,
     styles: overlay.styles,
@@ -57,7 +57,7 @@ export function snapshotDrawing(overlay: any) {
     lock: overlay.lock,
     visible: overlay.visible,
     mode: overlay.mode,
-    ...(overlay.paneId ? { paneId: overlay.paneId as string } : {}),
+    ...(overlay.paneId ? { paneId: overlay.paneId } : {}),
   };
 }
 
@@ -92,7 +92,7 @@ export function readDrawingOverlays(
   chart: Chart | null | undefined,
 ): DrawingOverlayInfo[] {
   if (!chart) return [];
-  const list = chart.getOverlays({ groupId: DRAWING_GROUP_ID }) as any[];
+  const list = chart.getOverlays({ groupId: DRAWING_GROUP_ID });
   if (!list) return [];
   return list.map((o) => ({
     id: o.id,

@@ -37,10 +37,8 @@ describe("useTimezone", () => {
 
   it("setTimezone also calls chart.setTimezone when chart is ready", () => {
     const { result, chart } = renderHookWithProvider(() => useTimezone());
-    // chart is registered after mount; wrap in act to let effects flush.
     act(() => result.current.setTimezone("Europe/Berlin"));
-    // chart.setTimezone may or may not be recorded depending on chart type;
-    // here we assert the store reflects the change either way.
+    expect(chart.setTimezone).toHaveBeenLastCalledWith("Europe/Berlin");
     expect(result.current.activeTimezone).toBe("Europe/Berlin");
   });
 

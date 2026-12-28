@@ -6,6 +6,7 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
+import type { Overlay, OverlayMode } from "klinecharts";
 import {
   useKlinechartsUIDispatch,
   useKlinechartsUIState,
@@ -197,7 +198,7 @@ export function useDrawingTools(): UseDrawingToolsReturn {
 
   const createOverlayForTool = useCallback(
     (name: string) => {
-      const mode =
+      const mode: OverlayMode =
         magnetModeRef.current === "strong"
           ? "strong_magnet"
           : magnetModeRef.current === "weak"
@@ -208,9 +209,9 @@ export function useDrawingTools(): UseDrawingToolsReturn {
         groupId: DRAWING_GROUP_ID,
         lock: isLockedRef.current,
         visible: isVisibleRef.current,
-        mode: mode as any,
+        mode,
         onRemoved: handleDrawingRemoved,
-        onDrawEnd: (event: any) => {
+        onDrawEnd: (event) => {
           const { id, ...overlayData } = snapshotDrawing(event.overlay);
           undoRedoListenerRef.current?.({
             type: "overlay_added",
@@ -277,16 +278,16 @@ export function useDrawingTools(): UseDrawingToolsReturn {
       setMagnetModeState(mode);
       const overlays = state.chart?.getOverlays({ groupId: DRAWING_GROUP_ID });
       if (overlays) {
-        const overlayMode =
+        const overlayMode: OverlayMode =
           mode === "strong"
             ? "strong_magnet"
             : mode === "weak"
               ? "weak_magnet"
               : "normal";
-        overlays.forEach((overlay: any) => {
+        overlays.forEach((overlay) => {
           state.chart?.overrideOverlay({
             id: overlay.id,
-            mode: overlayMode as any,
+            mode: overlayMode,
           });
         });
       }
@@ -300,7 +301,7 @@ export function useDrawingTools(): UseDrawingToolsReturn {
     setIsLocked(newLocked);
     const overlays = state.chart?.getOverlays({ groupId: DRAWING_GROUP_ID });
     if (overlays) {
-      overlays.forEach((overlay: any) => {
+      overlays.forEach((overlay) => {
         state.chart?.overrideOverlay({
           id: overlay.id,
           lock: newLocked,
@@ -315,7 +316,7 @@ export function useDrawingTools(): UseDrawingToolsReturn {
     setIsVisible(newVisible);
     const overlays = state.chart?.getOverlays({ groupId: DRAWING_GROUP_ID });
     if (overlays) {
-      overlays.forEach((overlay: any) => {
+      overlays.forEach((overlay) => {
         state.chart?.overrideOverlay({
           id: overlay.id,
           visible: newVisible,
@@ -357,7 +358,7 @@ export function useDrawingTools(): UseDrawingToolsReturn {
       // klinecharts v10 ignores groupId when id is set (see utils/overlays) —
       // resolve through the scoped lookup so an id collision with a foreign
       // overlay (orderLine, alertLine, …) can never delete the wrong object.
-      const target = getOverlaysScoped(chart, {
+      const target = getOverlaysScoped<Overlay>(chart, {
         id,
         groupId: DRAWING_GROUP_ID,
       })[0];

@@ -1,9 +1,6 @@
 import { describe, it, expect } from "vitest";
 import TA from "./TA";
 
-const ROUNDED = (arr: (number | null)[], digits = 4) =>
-  arr.map((v) => (v === null ? null : +v.toFixed(digits)));
-
 const CLOSE = [10, 11, 12, 11, 13, 14, 13, 15, 16, 15, 17, 18, 17, 19, 20];
 const N = CLOSE.length;
 

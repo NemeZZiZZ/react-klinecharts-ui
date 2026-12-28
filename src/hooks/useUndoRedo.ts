@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import type { Overlay } from "klinecharts";
 import { useKlinechartsUIDispatch } from "../provider/ChartTerminalContext";
 import {
   getOverlaysScoped,
@@ -296,8 +297,8 @@ export function useUndoRedo(): UseUndoRedoReturn {
         case "overlays_removed": {
           // Remove all the restored overlays
           const { overlays } = action.data;
-          const snapshotOverlays = overlays.map((o: any) => {
-            const allOverlays = getOverlaysScoped<any>(state.chart!, {
+          const snapshotOverlays = overlays.map((o: { id: string }) => {
+            const allOverlays = getOverlaysScoped<Overlay>(state.chart!, {
               id: o.id,
               groupId: DRAWING_GROUP_ID,
             });

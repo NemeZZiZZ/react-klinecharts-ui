@@ -17,11 +17,11 @@ const fibonacciSegment: OverlayTemplate = {
           : coordinates[1].x;
       const percents = [1, 0.786, 0.618, 0.5, 0.382, 0.236, 0];
       const yDif = coordinates[0].y - coordinates[1].y;
-      const points = overlay.points as any[];
-      const valueDif = points[0].value - points[1].value;
+      const values = overlay.points.map((point) => point.value ?? 0);
+      const valueDif = values[0] - values[1];
       percents.forEach((percent) => {
         const y = coordinates[1].y + yDif * percent;
-        const price = (points[1].value + valueDif * percent).toFixed(precision);
+        const price = (values[1] + valueDif * percent).toFixed(precision);
         lines.push({
           coordinates: [
             { x: coordinates[0].x, y },

@@ -17,7 +17,7 @@ const measure: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: (params: any) => {
+  createPointFigures: (params) => {
     const { chart, overlay, coordinates, yAxis } = params;
     if (coordinates.length < 2 || !yAxis) return [];
 

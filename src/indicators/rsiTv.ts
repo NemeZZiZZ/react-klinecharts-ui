@@ -80,7 +80,7 @@ const rsiTv: IndicatorTemplate = {
     bounding,
     xAxis,
     yAxis,
-  }: any): boolean => {
+  }): boolean => {
     const { from, to } = chart.getVisibleRange();
     const resultData = indicator.result as Array<{
       rsi: number | null;

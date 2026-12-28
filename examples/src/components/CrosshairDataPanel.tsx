@@ -10,7 +10,7 @@ export function CrosshairDataPanel() {
 
   if (!barData) return null;
 
-  const precision = (state.symbol as any)?.pricePrecision ?? 2;
+  const precision = state.symbol?.pricePrecision ?? 2;
   const isPositive = barData.change >= 0;
   const changeColor = isPositive ? "text-green-500" : "text-red-500";
 

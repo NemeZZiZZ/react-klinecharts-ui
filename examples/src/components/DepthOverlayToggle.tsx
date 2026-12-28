@@ -26,14 +26,14 @@ function useDepthOverlay() {
       zLevel: -1,
       points: [{ timestamp: lastTimestamp, value: 0 }],
       extendData: { rows: [], maxQty: 1 },
-    } as any);
+    });
     overlayCreatedRef.current = true;
   }, [state.chart]);
 
   const removeOverlay = useCallback(() => {
     if (!state.chart || !overlayCreatedRef.current) return;
     try {
-      state.chart.removeOverlay({ id: OVERLAY_ID } as any);
+      state.chart.removeOverlay({ id: OVERLAY_ID });
     } catch {
       // ignore
     }
@@ -60,7 +60,7 @@ function useDepthOverlay() {
       state.chart.overrideOverlay({
         id: OVERLAY_ID,
         extendData: { rows, maxQty } satisfies DepthOverlayExtendData,
-      } as any);
+      });
     },
     [state.chart, ensureOverlay],
   );
@@ -69,7 +69,7 @@ function useDepthOverlay() {
     return () => {
       if (overlayCreatedRef.current && state.chart) {
         try {
-          state.chart.removeOverlay({ id: OVERLAY_ID } as any);
+          state.chart.removeOverlay({ id: OVERLAY_ID });
         } catch {
           // ignore
         }

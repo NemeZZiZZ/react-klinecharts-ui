@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { Chart } from "klinecharts";
+import type { Chart, Point } from "klinecharts";
 import {
   useKlinechartsUIDispatch,
   useKlinechartsUIState,
@@ -91,13 +91,13 @@ export function useMeasure(): UseMeasureReturn {
       groupId: "measure",
       styles: {
         line: {
-          style: "dashed" as any,
+          style: "dashed",
           color: "#FFD600",
           size: 1,
         },
       },
       lock: true,
-      onDrawEnd: (event: any) => {
+      onDrawEnd: (event) => {
         const overlay = event?.overlay;
         const points = overlay?.points;
         if (!points || points.length < 2) return;
@@ -108,7 +108,7 @@ export function useMeasure(): UseMeasureReturn {
         const dataList = chart.getDataList();
         if (!dataList || dataList.length === 0) return;
 
-        const makePoint = (p: any): MeasurePoint => {
+        const makePoint = (p: Partial<Point>): MeasurePoint => {
           const idx = Math.max(
             0,
             Math.min(p.dataIndex ?? 0, dataList.length - 1),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Chart } from "klinecharts";
 import { useKlinechartsUIState } from "../provider/ChartTerminalContext";
 
 export interface Annotation {
@@ -97,7 +98,7 @@ export function useAnnotations(): UseAnnotationsReturn {
       );
 
       if (state.chart) {
-        const overrideData: Record<string, any> = { id };
+        const overrideData: Parameters<Chart["overrideOverlay"]>[0] = { id };
 
         if (updates.text !== undefined) {
           overrideData.extendData = updates.text;
@@ -111,7 +112,7 @@ export function useAnnotations(): UseAnnotationsReturn {
           };
         }
 
-        state.chart.overrideOverlay(overrideData as any);
+        state.chart.overrideOverlay(overrideData);
       }
     },
     [state.chart],

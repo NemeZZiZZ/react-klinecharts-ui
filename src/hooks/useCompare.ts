@@ -229,7 +229,7 @@ export function useCompare(): UseCompareReturn {
             type: "line",
             styles: () => ({ color: assignedColor }),
           },
-        ] as any,
+        ],
         calc: (dataList: KLineData[]) => {
           let lastValue: number | null = null;
           let lastPct: number | null = null;
@@ -361,16 +361,18 @@ export function useCompare(): UseCompareReturn {
 
   // Clean up on unmount
   useEffect(() => {
+    const pending = pendingRef.current;
+    const indicators = indicatorsRef.current;
     return () => {
-      pendingRef.current.clear();
-      indicatorsRef.current.forEach((info) => {
+      pending.clear();
+      indicators.forEach((info) => {
         try {
-          state.chart?.removeIndicator({ name: info.name } as any);
+          state.chart?.removeIndicator({ name: info.name });
         } catch {
           // ignore
         }
       });
-      indicatorsRef.current.clear();
+      indicators.clear();
     };
   }, [state.chart]);
 

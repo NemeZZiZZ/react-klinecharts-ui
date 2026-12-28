@@ -24,6 +24,8 @@ export function isHelperIndicator(name: string): boolean {
   );
 }
 
+// Saved klinecharts payloads whose shape depends on the indicator or drawing.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ChartLayoutState {
   version: string;
   meta: {
@@ -56,6 +58,7 @@ export interface ChartLayoutState {
     paneId?: string;
   }>;
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export interface LayoutEntry {
   id: string;

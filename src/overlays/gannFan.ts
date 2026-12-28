@@ -1,4 +1,4 @@
-import type { OverlayTemplate } from "klinecharts";
+import type { OverlayTemplate, LineAttrs } from "klinecharts";
 
 const gannFan: OverlayTemplate = {
   name: "gannFan",
@@ -10,11 +10,11 @@ const gannFan: OverlayTemplate = {
   needDefaultPointFigure: true,
   needDefaultXAxisFigure: true,
   needDefaultYAxisFigure: true,
-  createPointFigures: ({ coordinates, bounding }: any) => {
+  createPointFigures: ({ coordinates, bounding }) => {
     if (coordinates.length > 0) {
       const p1 = coordinates[0];
       const p2 = coordinates[1] || p1;
-      const lines: any[] = [];
+      const lines: LineAttrs[] = [];
 
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
